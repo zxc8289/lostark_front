@@ -8,7 +8,7 @@ export const officialSources = {
 } as const;
 
 // 2026-10-18에 공식 가이드의 표에서 대조한 범위만 기록합니다.
-// 골드·재료 수량, 싱글·익스트림은 이 기록으로 검증한 것으로 취급하지 않습니다.
+// 골드·재료 수량, 싱글은 이 기록으로 검증한 것으로 취급하지 않습니다.
 const officialRaidRules: Record<string, { gates: number; levels: Partial<Record<DifficultyKey, number>> }> = {
   "서막-에키드나": { gates: 2, levels: { 노말: 1620, 하드: 1640 } },
   "1막-에기르": { gates: 2, levels: { 노말: 1660, 하드: 1680 } },

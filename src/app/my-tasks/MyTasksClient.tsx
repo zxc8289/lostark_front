@@ -14,7 +14,6 @@ import {
   calcNextGates,
   computeRaidSummaryForRoster,
   buildAutoSetupForRoster,
-  enforceRosterExtremeLimit,
   migrateLegacyPrefs,
   type RaidSummary,
 } from "../lib/tasks/raid-utils";
@@ -179,7 +178,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
 
   const [selectedRaids, setSelectedRaids] = useState<string[]>(() => {
     const saved = loadSavedFilters();
-    return Array.isArray(saved?.selectedRaids) ? saved.selectedRaids : [];
+    return Array.isArray(saved?.selectedRaids) ? saved.selectedRaids.filter((raidName) => Object.hasOwn(raidInformation, raidName)) : [];
   });
 
   const clearClientStorage = () => {
@@ -535,7 +534,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
       setDemoPrefsByChar((prev) => {
         const cur = prev[name] ?? { raids: {} };
         const nextVal = updater(cur);
-        return enforceRosterExtremeLimit({ ...prev, [name]: nextVal }, name);
+        return { ...prev, [name]: nextVal };
       });
       return;
     }
@@ -543,7 +542,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     setPrefsByChar((prev) => {
       const cur = prev[name] ?? { raids: {} };
       const nextVal = updater(cur);
-      const next = enforceRosterExtremeLimit({ ...prev, [name]: nextVal }, name);
+      const next = { ...prev, [name]: nextVal };
 
       if (!isAuthed) {
         Object.entries(next).forEach(([charName, prefs]) => writePrefs(charName, prefs));
@@ -1315,13 +1314,6 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
             onClose={() => setEditingChar(null)}
             character={editingChar}
             initial={effectivePrefsByChar[editingChar.name] ?? null}
-            lockedRaidNames={Object.entries(effectivePrefsByChar).some(([charName, prefs]) =>
-              charName !== editingChar.name && Object.entries(prefs.raids ?? {}).some(
-                ([raidName, raid]) => raidInformation[raidName]?.kind === "익스트림" && raid.enabled
-              )
-            )
-              ? Object.keys(raidInformation).filter((raidName) => raidInformation[raidName].kind === "익스트림")
-              : []}
             onSave={(prefs) => {
               setCharPrefs(editingChar.name, () => prefs);
               setEditingChar(null);

@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getDb } from "@/db/client";
+import { raidInformation } from "@/server/data/raids";
 import type { PartyRaidAssignments } from "@/app/lib/tasks/party-assignments";
 
 export const runtime = "nodejs";
@@ -50,7 +51,7 @@ export async function GET() {
       for (const { groups: rawGroups, mode, fallbackName } of groupSets) {
         const raidGroups = Array.isArray(rawGroups) ? rawGroups : [];
         for (const group of raidGroups) {
-          if (!group.raidName || !Array.isArray(group.slots)) continue;
+          if (!group?.raidName || !Object.hasOwn(raidInformation, group.raidName) || !Array.isArray(group.slots)) continue;
           if (group.expiresAt && group.expiresAt <= now) continue;
 
           for (const slot of group.slots) {

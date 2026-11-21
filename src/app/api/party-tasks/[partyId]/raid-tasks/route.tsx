@@ -4,6 +4,7 @@ import { getServerSession } from "next-auth";
 import type { Session } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getDb } from "@/db/client";
+import { raidInformation } from "@/server/data/raids";
 import type { PartyRaidAssignments } from "@/app/lib/tasks/party-assignments";
 import { getSelectionLabel } from "@/app/lib/tasks/raid-gates";
 
@@ -262,7 +263,7 @@ export async function GET(
             for (const { groups: rawGroups, mode, fallbackName } of groupSets) {
                 if (!Array.isArray(rawGroups)) continue;
                 for (const group of rawGroups) {
-                    if (!group?.raidName || !Array.isArray(group.slots)) continue;
+                    if (!group?.raidName || !Object.hasOwn(raidInformation, group.raidName) || !Array.isArray(group.slots)) continue;
                     if (group.expiresAt && group.expiresAt <= now) continue;
                     for (const slot of group.slots) {
                         if (!slot || slot.isGuest || !slot.ownerId || !slot.name) continue;

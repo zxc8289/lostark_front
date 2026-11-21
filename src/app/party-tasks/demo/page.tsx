@@ -54,7 +54,6 @@
         calcNextGates,
         computeRaidSummaryForRoster,
         buildAutoSetupForRoster,
-        enforceRosterExtremeLimit,
         migrateLegacyPrefs,
         type RaidSummary,
     } from "@/app/lib/tasks/raid-utils";
@@ -778,10 +777,10 @@
                 if (m.userId !== memberUserId) return m;
                 return {
                     ...m,
-                    prefsByChar: enforceRosterExtremeLimit({
+                    prefsByChar: {
                         ...(m.prefsByChar ?? {}),
                         [charName]: { ...nextPrefs },
-                    }, charName),
+                    },
                 };
             }));
             setEditOpen(false);

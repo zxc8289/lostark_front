@@ -54,7 +54,6 @@ import {
     calcNextGates,
     computeRaidSummaryForRoster,
     buildAutoSetupForRoster,
-    enforceRosterExtremeLimit,
     migrateLegacyPrefs,
     type RaidSummary,
 } from "@/app/lib/tasks/raid-utils";
@@ -132,7 +131,7 @@ function getPartyAssignmentViews(
         [tempPlannerGroups, "자율편성 그룹", "temp_planner"],
     ] as const) {
         for (const group of groups) {
-            if (!group.raidName || !Array.isArray(group.slots)) continue;
+            if (!Object.hasOwn(raidInformation, group.raidName) || !Array.isArray(group.slots)) continue;
             if (group.expiresAt && group.expiresAt <= Date.now()) continue;
 
             for (const slot of group.slots) {
@@ -1312,10 +1311,10 @@ export default function PartyDetailPage() {
         const next: PartyMemberTasks[] = partyTasks.map((m) => {
             if (m.userId !== memberUserId) return m;
 
-            const memberPrefsByChar = enforceRosterExtremeLimit({
+            const memberPrefsByChar = {
                 ...(m.prefsByChar ?? {}),
                 [charName]: { ...nextPrefs },
-            }, charName);
+            };
 
             return {
                 ...m,
@@ -1871,7 +1870,7 @@ export default function PartyDetailPage() {
             else if (typeof saved.tableView === "boolean") setIsCardView(!saved.tableView);
 
             if (Array.isArray(saved.selectedRaids)) {
-                setSelectedRaids(saved.selectedRaids.filter((x) => typeof x === "string"));
+                setSelectedRaids(saved.selectedRaids.filter((raidName) => Object.hasOwn(raidInformation, raidName)));
             }
 
             // 🔥 추가

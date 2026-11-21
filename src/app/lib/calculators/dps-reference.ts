@@ -46,11 +46,6 @@ export const RAID_DATA: Record<RaidCategory, Record<string, Record<DiffKey, Gate
             ],
             나메: [],
         },
-        "종막 익스트림": {
-            노말: [],
-            하드: [],
-            나메: [],
-        },
         "4막": {
             노말: [
                 { gate: 1, hp: 4750, range: [740, 990] },

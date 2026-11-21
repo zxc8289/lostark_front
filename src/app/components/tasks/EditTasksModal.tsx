@@ -37,7 +37,6 @@ type Props = {
     onClose: () => void;
     character: RosterCharacter;
     initial?: CharacterTaskPrefs | null;
-    lockedRaidNames?: string[];
     onSave: (prefs: CharacterTaskPrefs) => void;
 };
 
@@ -73,7 +72,7 @@ function getDisplayDifficulty(raidName: string, difficulty: DifficultyKey | stri
     return difficulty;
 }
 
-export default function EditTasksModal({ open, onClose, character, initial, lockedRaidNames = [], onSave }: Props) {
+export default function EditTasksModal({ open, onClose, character, initial, onSave }: Props) {
     const ilvl = character.itemLevelNum ?? 0;
     const [state, setState] = useState<CharacterTaskPrefs>({ raids: {} });
     const [sortMode, setSortMode] = useState<RaidPrioritySortMode>("recommended");
@@ -117,14 +116,8 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
         [state.raids]
     );
 
-    const regularGoldCount = useMemo(
-        () =>
-            Object.entries(state.raids ?? {}).filter(
-                ([raidName, raid]) =>
-                    raid.enabled &&
-                    raid.isGold &&
-                    raidInformation[raidName]?.kind !== "익스트림"
-            ).length,
+    const goldRaidCount = useMemo(
+        () => Object.values(state.raids ?? {}).filter((raid) => raid.enabled && raid.isGold).length,
         [state.raids]
     );
 
@@ -150,7 +143,6 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                     levelReq: number;
                     gold: number;
                 }[] = [];
-                const extremeCandidates: typeof candidates = [];
 
                 for (const [raidName, info] of raidEntries) {
                     const nightmare = info.difficulty["나메"];
@@ -187,12 +179,7 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                         0
                     );
 
-                    const candidate = { raidName, difficulty: pickedDiff, levelReq, gold: totalGold };
-                    if (info.kind === "익스트림") {
-                        extremeCandidates.push(candidate);
-                    } else {
-                        candidates.push(candidate);
-                    }
+                    candidates.push({ raidName, difficulty: pickedDiff, levelReq, gold: totalGold });
                 }
 
                 const top3 = candidates
@@ -207,24 +194,17 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                         return b.levelReq - a.levelReq;
                     })
                     .slice(0, 3);
-                const extreme = lockedRaidNames.length
-                    ? []
-                    : extremeCandidates
-                        .sort((a, b) => b.levelReq - a.levelReq || b.gold - a.gold)
-                        .slice(0, 1);
-                const selectedRaids = [...top3, ...extreme];
-
                 for (const [raidName, pref] of Object.entries(updatedRaids)) {
                     updatedRaids[raidName] = { ...pref, enabled: false, gates: [], isGold: false }; // 초기화 시 골드도 해제
                 }
 
-                for (const { raidName, difficulty } of selectedRaids) {
+                for (const { raidName, difficulty } of top3) {
                     updatedRaids[raidName] = {
                         ...(updatedRaids[raidName] ?? { gates: [] }),
                         enabled: true,
                         difficulty,
                         gateDifficulties: {},
-                        isGold: true, // 일반 3개와 익스트림 +1 모두 골드 지정
+                        isGold: true,
                     };
                 }
             } else if (mode === "all" || mode === "none") {
@@ -256,7 +236,7 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                             </span>
                         </div>
                         <p className="text-xs sm:text-sm text-gray-400 leading-snug">
-                            이 캐릭터의 군단장 / 카제로스 / 익스트림 / 어비스 / 에픽 숙제를 설정합니다.
+                            이 캐릭터의 군단장 / 카제로스 / 어비스 / 에픽 숙제를 설정합니다.
                         </p>
                     </div>
                 </header>
@@ -265,7 +245,7 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                     <div className="mb-5 space-y-3">
                         <div className="flex gap-2 overflow-x-auto pb-1">
                             <button onClick={() => handleAutoSelect("top3")} className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap">
-                                상위 3개 + 익스트림
+                                상위 3개
                             </button>
                             <button onClick={() => handleAutoSelect("all")} className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap">
                                 전체 선택
@@ -329,7 +309,6 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                                     {entries.map(([raidName, info]) => {
                                         const pref = state.raids[raidName] ?? makeDefaultPref(info, ilvl);
-                                        const isRosterLocked = !pref.enabled && lockedRaidNames.includes(raidName);
                                         const nightmare = info.difficulty["나메"];
                                         const hard = info.difficulty["하드"];
                                         const normal = info.difficulty["노말"];
@@ -369,9 +348,8 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                                                         <button
                                                                             onClick={(e) => {
                                                                                 e.stopPropagation();
-                                                                                const isExtremeRaid = info.kind === "익스트림";
-                                                                                if (!pref.isGold && !isExtremeRaid && regularGoldCount >= 3) {
-                                                                                    alert("일반 레이드는 캐릭터당 최대 3개, 익스트림은 원정대당 1개까지 골드 지정할 수 있습니다.");
+                                                                                if (!pref.isGold && goldRaidCount >= 3) {
+                                                                                    alert("골드 레이드는 캐릭터당 최대 3개까지 지정할 수 있습니다.");
                                                                                     return;
                                                                                 }
                                                                                 setState((s) => ({
@@ -388,7 +366,7 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                                                                     ? "bg-[#EAB308]/10 text-[#FDE047] border-[#EAB308]/30"
                                                                                     : "bg-[var(--surface-121418)] text-gray-500 border-[var(--overlay-ink)]/5 hover:bg-[var(--overlay-ink)]/10 hover:text-gray-300 hover:border-[var(--overlay-ink)]/10"
                                                                                 }
-                                                                                ${!pref.isGold && info.kind !== "익스트림" && regularGoldCount >= 3 ? "opacity-50 cursor-not-allowed" : ""}
+                                                                                ${!pref.isGold && goldRaidCount >= 3 ? "opacity-50 cursor-not-allowed" : ""}
                                                                             `}
                                                                         >
                                                                             <div className={`w-1.5 h-1.5 rounded-full transition-colors ${pref.isGold
@@ -431,12 +409,11 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                                         </div>
                                                     </div>
 
-                                                    <label className={`relative inline-flex items-center ${isRosterLocked ? "cursor-not-allowed opacity-50" : "cursor-pointer"}`}>
+                                                    <label className="relative inline-flex items-center cursor-pointer">
                                                         <input
                                                             type="checkbox"
                                                             className="sr-only peer"
                                                             checked={pref.enabled}
-                                                            disabled={isRosterLocked}
                                                             onChange={(e) =>
                                                                 setState((s) => {
                                                                     const prev = s.raids[raidName] ?? makeDefaultPref(info, ilvl);
@@ -519,7 +496,7 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                                                             <button
                                                                                 key={key}
                                                                                 type="button"
-                                                                                disabled={!available || isRosterLocked}
+                                                                                disabled={!available}
                                                                                 onClick={() => setState(s => {
                                                                                     const previous = s.raids[raidName];
                                                                                     return {
@@ -547,9 +524,6 @@ export default function EditTasksModal({ open, onClose, character, initial, lock
                                                             </div>
                                                         ))}
                                                     </div>
-                                                )}
-                                                {isRosterLocked && (
-                                                    <p className="mt-2 text-[11px] text-amber-300/80">익스트림은 원정대당 1개 캐릭터만 등록할 수 있습니다.</p>
                                                 )}
                                             </div>
                                         );

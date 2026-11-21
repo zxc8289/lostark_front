@@ -25,9 +25,6 @@ const DIFF = {
     },
 } as const;
 
-const isNightmareAvailableFor = (category: RaidCategory, act: string) =>
-    category !== "카제로스" || act === "종막 익스트림";
-
 export default function DpsSharePage() {
     const [category, setCategory] = useState<RaidCategory>("카제로스");
     const [act, setAct] = useState<string>("1막");
@@ -40,17 +37,7 @@ export default function DpsSharePage() {
         const firstAct = Object.keys(RAID_DATA[cat])[0];
         setAct(firstAct);
 
-        if (!isNightmareAvailableFor(cat, firstAct) && diff === "나메") {
-            setDiff("노말");
-        }
-    };
-
-    const handleActChange = (nextAct: string) => {
-        setAct(nextAct);
-
-        const isNightmareAvailable = isNightmareAvailableFor(category, nextAct);
-
-        if (!isNightmareAvailable && diff === "나메") {
+        if (cat === "카제로스" && diff === "나메") {
             setDiff("노말");
         }
     };
@@ -99,7 +86,7 @@ export default function DpsSharePage() {
     }, [category, act, diff, dmgInput, bleedCut]);
 
     const rows = RAID_DATA[category][act][diff] || [];
-    const isNightmareAvailable = isNightmareAvailableFor(category, act);
+    const isNightmareAvailable = category !== "카제로스";
 
     return (
         <>
@@ -215,7 +202,7 @@ export default function DpsSharePage() {
                                                 return (
                                                     <button
                                                         key={a}
-                                                        onClick={() => handleActChange(a)}
+                                                        onClick={() => setAct(a)}
                                                         className={`relative flex items-center justify-center py-2 px-3 text-sm font-bold rounded-lg border transition-all ${isActive
                                                             ? "bg-[#5B69FF]/15 border-[#5B69FF]/30 text-white"
                                                             : "bg-transparent border-[var(--overlay-ink)]/5 text-gray-500 hover:bg-[var(--overlay-ink)]/5 hover:text-gray-300"

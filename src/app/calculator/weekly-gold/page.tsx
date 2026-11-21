@@ -45,22 +45,24 @@ function makeCharacter(index: number): CharacterForm {
     };
 }
 
-function normalizeCharacters(value: unknown): CharacterForm[] {
+function normalizeCharacters(value: unknown, availableRaidIds: ReadonlySet<string>): CharacterForm[] {
     if (!Array.isArray(value)) return [makeCharacter(1)];
 
     const normalized = value
         .map((character, index) => {
             const source = character as Partial<CharacterForm>;
-            const raidIds = Array.isArray(source.raidIds) ? source.raidIds : [];
+            const raidIds = Array.isArray(source.raidIds)
+                ? source.raidIds.map((id) => availableRaidIds.has(id) ? id : "")
+                : [];
 
             return {
                 id: String(source.id || `${Date.now()}_${index}`),
                 name: String(source.name || `캐릭터 ${index + 1}`),
                 itemLevel: String(source.itemLevel || "1640"),
                 raidIds: [
-                    String(raidIds[0] || ""),
-                    String(raidIds[1] || ""),
-                    String(raidIds[2] || ""),
+                    raidIds[0] ?? "",
+                    raidIds[1] ?? "",
+                    raidIds[2] ?? "",
                 ] as [string, string, string],
                 earnsGold: source.earnsGold !== false,
             };
@@ -85,7 +87,7 @@ export default function WeeklyGoldCalculatorPage() {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) {
                 const parsed = JSON.parse(saved);
-                setCharacters(normalizeCharacters(parsed.characters));
+                setCharacters(normalizeCharacters(parsed.characters, new Set(raidOptions.map(({ id }) => id))));
                 if (parsed.sortMode === "latest" || parsed.sortMode === "gold") setSortMode(parsed.sortMode);
                 if (typeof parsed.goldLimitEnabled === "boolean") setGoldLimitEnabled(parsed.goldLimitEnabled);
             } else {

@@ -251,7 +251,10 @@ export default function RaidPlannerTab({
 
     const [autoSetupRaids, setAutoSetupRaids] = useState<string[]>(() => {
         if (typeof window === "undefined") return [];
-        try { return JSON.parse(localStorage.getItem(AUTO_SETUP_RAIDS_KEY) || "[]"); } catch { return []; }
+        try {
+            const saved: string[] = JSON.parse(localStorage.getItem(AUTO_SETUP_RAIDS_KEY) || "[]");
+            return saved.filter((key) => Object.hasOwn(raidInformation, key.split("::")[0]));
+        } catch { return []; }
     });
 
     const AUTO_SETUP_USERS_KEY = `raidPlanner_autoUsers_${isTemporaryMode ? 'temp' : 'fixed'}`;
@@ -319,7 +322,10 @@ export default function RaidPlannerTab({
 
     const [selectedRaids, setSelectedRaids] = useState<string[]>(() => {
         if (typeof window === "undefined") return [];
-        try { return JSON.parse(localStorage.getItem(FILTER_KEY_RAIDS) || "[]"); } catch { return []; }
+        try {
+            const saved: string[] = JSON.parse(localStorage.getItem(FILTER_KEY_RAIDS) || "[]");
+            return saved.filter((raidName) => Object.hasOwn(raidInformation, raidName));
+        } catch { return []; }
     });
 
     const [selectedUsers, setSelectedUsers] = useState<string[]>(() => {
@@ -797,8 +803,13 @@ export default function RaidPlannerTab({
         setGuestModalOpen(false);
     };
 
+    const visibleGroups = useMemo(
+        () => groups.filter((group) => Object.hasOwn(raidInformation, group.raidName)),
+        [groups]
+    );
+
     const syncedGroups = useMemo(() => {
-        return groups.map(group => ({
+        return visibleGroups.map(group => ({
             ...group,
             slots: group.slots.map(slotChar => {
                 if (!slotChar) return null;
@@ -810,20 +821,20 @@ export default function RaidPlannerTab({
                 return null;
             })
         }));
-    }, [groups, baseCharacters]);
+    }, [visibleGroups, baseCharacters]);
 
-    const availableFilterRaids = useMemo(() => Array.from(new Set(groups.map(g => g.raidName))), [groups]);
+    const availableFilterRaids = useMemo(() => Array.from(new Set(visibleGroups.map(g => g.raidName))), [visibleGroups]);
 
 
     const availableFilterUsers = useMemo(() => {
         const users = new Map<string, string>();
-        groups.forEach(g => {
+        visibleGroups.forEach(g => {
             g.slots.forEach(s => {
                 if (s && s.ownerId) users.set(s.ownerId, s.ownerName);
             });
         });
         return Array.from(users.entries()).map(([id, name]) => ({ id, name }));
-    }, [groups]);
+    }, [visibleGroups]);
 
 
     const allPartyUsers = useMemo(() => {
@@ -867,7 +878,7 @@ export default function RaidPlannerTab({
 
     useEffect(() => {
         if (!focusGroupId || isLoading || focusedOnceRef.current === focusGroupId) return;
-        if (!groups.some(group => group.id === focusGroupId)) return;
+        if (!visibleGroups.some(group => group.id === focusGroupId)) return;
         setSelectedRaids([]);
         setSelectedUsers([]);
         setOnlyRemain(false);
@@ -883,7 +894,7 @@ export default function RaidPlannerTab({
             focusedOnceRef.current = focusGroupId;
         }, 150);
         return () => window.clearTimeout(timer);
-    }, [focusGroupId, groups, isLoading]);
+    }, [focusGroupId, visibleGroups, isLoading]);
 
     const dayOrderMap = useMemo(() => {
         const days = ["일", "월", "화", "수", "목", "금", "토"];
@@ -2139,7 +2150,7 @@ export default function RaidPlannerTab({
 
             {!isEditMode ? (
                 <div className="w-full">
-                    {groups.length === 0 ? (
+                    {visibleGroups.length === 0 ? (
                         <div className="w-full text-center text-gray-500 py-32 flex flex-col items-center justify-center border-2 border-dashed border-[var(--overlay-ink)]/5 rounded-xl px-4 bg-[var(--surface-16181d)]">
                             <Swords className="w-12 h-12 mb-4 text-gray-600 opacity-50" />
                             <h3 className="text-lg font-bold text-gray-300 mb-2">아직 생성된 {isTemporaryMode ? "자율편성 그룹" : "레이드 그룹"}이 없습니다.</h3>

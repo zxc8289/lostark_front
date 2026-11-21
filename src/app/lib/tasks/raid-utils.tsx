@@ -69,48 +69,6 @@
         return { level: getRaidBaseLevel(raidId), gold: 0 };
     }
 
-    /** 익스트림은 원정대당 하나의 레이드만 활성화할 수 있습니다. */
-    export function enforceRosterExtremeLimit(
-        prefsByChar: Record<string, CharacterTaskPrefs>,
-        preferredCharacterName?: string
-    ): Record<string, CharacterTaskPrefs> {
-        const next = Object.fromEntries(
-            Object.entries(prefsByChar).map(([charName, prefs]) => [
-                charName,
-                { ...prefs, raids: { ...(prefs.raids ?? {}) } },
-            ])
-        ) as Record<string, CharacterTaskPrefs>;
-
-        const characterNames = Object.keys(next);
-        if (preferredCharacterName && characterNames.includes(preferredCharacterName)) {
-            characterNames.splice(characterNames.indexOf(preferredCharacterName), 1);
-            characterNames.unshift(preferredCharacterName);
-        }
-
-        let hasEnabledExtreme = false;
-        for (const charName of characterNames) {
-            const prefs = next[charName];
-            for (const [raidName, raid] of Object.entries(prefs.raids)) {
-                if (raidInformation[raidName]?.kind !== "익스트림" || !raid.enabled) continue;
-
-                if (!hasEnabledExtreme) {
-                    hasEnabledExtreme = true;
-                    continue;
-                }
-
-                prefs.raids[raidName] = {
-                    ...raid,
-                    enabled: false,
-                    gates: [],
-                    isGold: false,
-                    isBonus: false,
-                };
-            }
-        }
-
-        return next;
-    }
-
     export type RaidPrioritySortMode = "recommended" | "levelDesc" | "levelAsc";
 
     export const RAID_PRIORITY_SORT_OPTIONS: { key: RaidPrioritySortMode; label: string }[] = [
@@ -391,7 +349,6 @@
         }[] = [];
 
         for (const [raidName, info] of raidEntries) {
-            if (info.kind === "익스트림") continue;
 
             const nightmare = info.difficulty["나메"];
             const hard = info.difficulty["하드"];
@@ -521,49 +478,8 @@
             nextPrefsByChar[c.name] = autoSelectTop3Raids(ilvlNum, prevPrefs, sortType);
         }
 
-        // 익스트림은 기존 3개 레이드를 대체하지 않는 원정대당 +1 레이드입니다.
-        let extremeSelection: { charName: string; raidName: string; difficulty: DifficultyKey } | null = null;
-        for (const character of targetCharacters) {
-            const ilvlNum = character.itemLevelNum ?? 0;
-            for (const [raidName, info] of Object.entries(raidInformation)) {
-                if (info.kind !== "익스트림") continue;
-
-                const difficulty = (["나메", "하드", "노말"] as DifficultyKey[]).find(
-                    (key) => {
-                        const data = info.difficulty[key];
-                        return !!data && ilvlNum >= data.level;
-                    }
-                );
-
-                if (difficulty) {
-                    extremeSelection = { charName: character.name, raidName, difficulty };
-                    break;
-                }
-            }
-            if (extremeSelection) break;
-        }
-
-        if (extremeSelection) {
-            const prefs = nextPrefsByChar[extremeSelection.charName] ?? { raids: {} };
-            nextPrefsByChar[extremeSelection.charName] = {
-                ...prefs,
-                raids: {
-                    ...prefs.raids,
-                    [extremeSelection.raidName]: {
-                        ...(prefs.raids[extremeSelection.raidName] ?? { gates: [] }),
-                        enabled: true,
-                        difficulty: extremeSelection.difficulty,
-                        gateDifficulties: {},
-                        isGold: true,
-                        isBonus: false,
-                    },
-                },
-                order: [...(prefs.order ?? []), extremeSelection.raidName],
-            };
-        }
-
         return {
-            nextPrefsByChar: enforceRosterExtremeLimit(nextPrefsByChar, extremeSelection?.charName),
+            nextPrefsByChar,
             nextVisibleByChar,
             nextGoldByChar,
         };
@@ -576,24 +492,11 @@
     export function migrateLegacyPrefs(prefs: CharacterTaskPrefs): CharacterTaskPrefs {
         if (!prefs || !prefs.raids) return prefs;
 
-        const sourceRaids = { ...prefs.raids };
-        const previousExtreme = sourceRaids["3막-익스트림"];
-        if (previousExtreme && !sourceRaids["종막-익스트림"]) {
-            sourceRaids["종막-익스트림"] = {
-                ...previousExtreme,
-                gates: [],
-                gateDifficulties: undefined,
-            };
-        }
-        delete sourceRaids["3막-익스트림"];
-
         const nextRaids = Object.fromEntries(
-            Object.entries(sourceRaids).filter(([raidName]) => !!raidInformation[raidName])
+            Object.entries(prefs.raids).filter(([raidName]) => !!raidInformation[raidName])
         ) as CharacterTaskPrefs["raids"];
         const nextOrder = prefs.order && [...new Set(
-            prefs.order
-                .map((raidName) => raidName === "3막-익스트림" ? "종막-익스트림" : raidName)
-                .filter((raidName) => !!nextRaids[raidName])
+            prefs.order.filter((raidName) => !!nextRaids[raidName])
         )];
         const prefsWithoutOrder = { ...prefs };
         delete prefsWithoutOrder.order;
@@ -603,9 +506,11 @@
             ...(nextOrder && nextOrder.length > 0 ? { order: nextOrder } : {}),
         };
 
-        // 이미 isGold가 명시적으로 true인 레이드가 하나라도 있다면 최신 데이터이므로 그대로 통과
-        const hasGoldSet = Object.values(nextRaids).some((r) => r.isGold === true);
-        if (hasGoldSet) return sanitizedPrefs;
+        // 명시된 골드 설정을 유지합니다. 레이드 삭제로 지정 항목이 모두 빠진 경우도 포함합니다.
+        const savedRaids = Object.values(prefs.raids);
+        if (savedRaids.some((raid) => raid.isGold === true) || savedRaids.every((raid) => typeof raid.isGold === "boolean")) {
+            return sanitizedPrefs;
+        }
 
         // 과거 데이터 처리: 켜져있는(enabled) 레이드 중 골드량이 높은 상위 3개 추출
         const enabledRaids = Object.entries(nextRaids)
