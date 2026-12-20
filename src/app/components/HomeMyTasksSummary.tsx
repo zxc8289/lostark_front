@@ -28,6 +28,7 @@ type SavedAccount = {
 
 const LOCAL_KEY = "raidTaskLastAccount";
 const VISIBLE_KEY = "raidTaskVisibleByChar";
+const GOLD_KEY = "raidTaskGoldByChar";
 const ACCOUNTS_KEY = "raidTaskAccounts";
 const ACTIVE_ACCOUNT_KEY = "raidTaskActiveAccount";
 
@@ -152,7 +153,8 @@ function loadLocalState() {
     return {
         accounts,
         prefsByChar: buildPrefsByCharFromAccounts(accounts),
-        visibleByChar: buildVisibleByCharFromAccounts(accounts)
+        visibleByChar: buildVisibleByCharFromAccounts(accounts),
+        goldDesignatedByChar: safeJsonParse<Record<string, boolean>>(localStorage.getItem(GOLD_KEY)) ?? undefined
     };
 }
 
@@ -179,6 +181,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
     const [activeAccountId, setActiveAccountId] = useState<string | null>(null);
     const [prefsByChar, setPrefsByChar] = useState<Record<string, CharacterTaskPrefs>>({});
     const [visibleByChar, setVisibleByChar] = useState<Record<string, boolean>>({});
+    const [goldDesignatedByChar, setGoldDesignatedByChar] = useState<Record<string, boolean>>();
 
     const activeAccount = accounts.find((a) => a.id === activeAccountId) ?? accounts.find((a) => a.isPrimary) ?? accounts[0] ?? null;
 
@@ -202,6 +205,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
                         setAccounts(nextAccounts);
                         setPrefsByChar((state?.prefsByChar as Record<string, CharacterTaskPrefs>) ?? buildPrefsByCharFromAccounts(nextAccounts));
                         setVisibleByChar((state?.visibleByChar as Record<string, boolean>) ?? buildVisibleByCharFromAccounts(nextAccounts));
+                        setGoldDesignatedByChar(state?.goldDesignatedByChar);
                         setActiveAccountId(pickActiveAccountId(nextAccounts));
                         setLoading(false);
                         return;
@@ -214,6 +218,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
                 setAccounts(local.accounts);
                 setPrefsByChar(local.prefsByChar);
                 setVisibleByChar(local.visibleByChar);
+                setGoldDesignatedByChar(local.goldDesignatedByChar);
                 setActiveAccountId(pickActiveAccountId(local.accounts));
             } finally {
                 if (!cancelled) setLoading(false);
@@ -224,8 +229,10 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
         return () => { cancelled = true; };
     }, [authStatus]);
 
-    const visibleRoster = activeAccount?.summary?.roster?.filter((c) => visibleByChar[c.name] ?? true) ?? [];
-    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold } = useMemo(() => computeRaidSummaryForRoster(visibleRoster, prefsByChar), [visibleRoster, prefsByChar]);
+    const fullRoster = activeAccount?.summary?.roster ?? [];
+    const visibleRoster = fullRoster.filter((c) => visibleByChar[c.name] ?? true);
+    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold } =
+        computeRaidSummaryForRoster(visibleRoster, prefsByChar, goldDesignatedByChar, fullRoster);
     const combinedGold = totalGold + totalBoundGold;
     const remainingGold = totalRemainingGold + totalRemainingBoundGold;
     const progress = combinedGold > 0 ? Math.round(((combinedGold - remainingGold) / combinedGold) * 100) : 0;

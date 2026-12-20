@@ -1,7 +1,7 @@
 "use client";
 
 import { useEffect, useMemo, useState } from "react";
-import { compareGemPrices } from "@/app/lib/calculators/gem-comparison";
+import { compareGemPrices, compareGemSynthesis, WINTER_GEM_RECIPES } from "@/app/lib/calculators/gem-comparison";
 import {
     Calculator,
     Check,
@@ -429,10 +429,48 @@ export default function GemCalculatorPage() {
                             </div>
                         </section>
 
+                        <WinterGemPreview />
                     </main>
                 </div>
             </div>
         </>
+    );
+}
+
+function WinterGemPreview() {
+    const [prices, setPrices] = useState<Record<string, string>>({});
+    const items = [WINTER_GEM_RECIPES[0].ingredient, ...WINTER_GEM_RECIPES.map((recipe) => recipe.target)];
+
+    return (
+        <details className="rounded-none border-y border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] p-5 sm:rounded-xl sm:border">
+            <summary className="cursor-pointer font-semibold text-gray-200">2부 보석 합성 미리 계산</summary>
+            <p className="my-4 text-sm text-gray-400">광휘·성휘 보석의 예상 단가를 직접 입력해 1회 합성 비용을 비교할 수 있습니다.</p>
+            <div className="grid gap-3 sm:grid-cols-3">
+                {items.map((item) => (
+                    <label key={item} className="grid gap-2 text-sm text-gray-300">
+                        {item}
+                        <input
+                            className="w-full rounded-md border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 py-2 text-white"
+                            inputMode="numeric"
+                            placeholder="개당 골드"
+                            value={prices[item] ?? ""}
+                            onChange={(event) => setPrices((current) => ({ ...current, [item]: event.target.value }))}
+                        />
+                    </label>
+                ))}
+            </div>
+            <div className="mt-4 space-y-2" aria-live="polite">
+                {WINTER_GEM_RECIPES.map(({ target, ingredient, quantity }) => {
+                    const result = compareGemSynthesis(parseGold(prices[target] ?? ""), parseGold(prices[ingredient] ?? ""), quantity);
+                    return (
+                        <div key={target} className="text-sm text-gray-300">
+                            {target} 합성 비용 ({ingredient} × {quantity}) · {result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "단가 입력 필요"}
+                            {result.canCalculate && <span className="ml-2 font-semibold text-gray-100">{result.label}</span>}
+                        </div>
+                    );
+                })}
+            </div>
+        </details>
     );
 }
 

@@ -3,11 +3,12 @@
 export type RaidKind = "군단장" | "카제로스" | "어비스" | "에픽" | "그림자";
 export type DifficultyKey = "노말" | "하드" | "나메" | "싱글";
 
-type Gate = {
+export type RaidGate = {
     index: number;
     name: string;
     gold: number;
     boundGold: number;
+    characterBoundGold?: number;
     bonusCost: number;
     rewards: string;       // 고정 보상
     bonusRewards: string;  // 더보기 보상
@@ -15,9 +16,10 @@ type Gate = {
 
 type Difficulty = {
     level: number;
+    entryCombatPower?: number;
     gold: number;
     boundGold: number;
-    gates: Gate[]
+    gates: RaidGate[]
 };
 
 export const raidInformation: Record<

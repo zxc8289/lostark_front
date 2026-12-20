@@ -16,11 +16,41 @@ export type LocalGeneralStorage = {
     tasks: GeneralTasksData;
 };
 
-const REST_GAUGE_TASKS = ["혼돈의 균열", "가디언 토벌"];
+type GeneralTaskDefinition = {
+    period: GeneralTaskStatus["period"];
+    maxRuns: number;
+    restGauge?: boolean;
+    singleCheck?: boolean;
+};
+
+const TASK_DEFINITIONS: Record<string, GeneralTaskDefinition> = {
+    "혼돈의 균열": { period: "DAILY", maxRuns: 1, restGauge: true },
+    "가디언 토벌": { period: "DAILY", maxRuns: 1, restGauge: true },
+    "낙원의 문": { period: "WEEKLY", maxRuns: 1, singleCheck: true },
+    "할의 모래시계": { period: "WEEKLY", maxRuns: 1, singleCheck: true },
+    "에포나 의뢰": { period: "DAILY", maxRuns: 3 },
+    "카오스 던전": { period: "DAILY", maxRuns: 1, restGauge: true },
+    "모험가 의뢰": { period: "DAILY", maxRuns: 5 },
+};
+
+export function getGeneralTaskPolicy(winterEnabled: boolean) {
+    return {
+        columns: winterEnabled
+            ? ["모험가 의뢰", "낙원의 문"]
+            : ["혼돈의 균열", "가디언 토벌", "낙원의 문", "할의 모래시계"],
+        archived: new Set(winterEnabled
+            ? ["혼돈의 균열", "가디언 토벌", "할의 모래시계", "에포나 의뢰", "카오스 던전", "쿠르잔 전선", "카오스게이트"]
+            : []),
+    };
+}
+
+// 모험가 의뢰의 정식 집계 범위 및 휴식 규칙을 확인한 뒤 전환합니다.
+export const generalTaskPolicy = getGeneralTaskPolicy(false);
 
 const DAILY_REST_GAIN = 20;
 const MIN_REST_GAUGE = 0;
 const MAX_REST_GAUGE = 200;
+export const REST_COST_PER_RUN = 40;
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 const KST_OFFSET = 9 * 60 * 60 * 1000;
@@ -30,12 +60,34 @@ const RESET_OFFSET = 6 * 60 * 60 * 1000;
 // 1970-01-07은 수요일이므로 dayIndex 기준 수요일 offset은 6.
 const EPOCH_WEDNESDAY_DAY_INDEX = 6;
 
-function isRestGaugeTask(taskName: string) {
-    return REST_GAUGE_TASKS.includes(taskName);
+export function isRestGaugeTask(taskName: string) {
+    return taskName !== "카오스 던전" && TASK_DEFINITIONS[taskName]?.restGauge === true;
 }
 
-function clampRestGauge(value: number) {
+export function clampRestGauge(value: number) {
     return Math.max(MIN_REST_GAUGE, Math.min(MAX_REST_GAUGE, value));
+}
+
+export function getDefaultTaskStatus(taskName: string): GeneralTaskStatus {
+    const definition = TASK_DEFINITIONS[taskName];
+    return {
+        period: definition?.period ?? "DAILY",
+        maxRuns: definition?.maxRuns ?? 1,
+        completedRuns: 0,
+        restGauge: 0,
+        usedRestGauge: 0,
+    };
+}
+
+export function getTaskDisplayStatus(taskName: string, saved?: GeneralTaskStatus) {
+    const status = saved ?? getDefaultTaskStatus(taskName);
+    const definition = TASK_DEFINITIONS[taskName];
+    return {
+        ...status,
+        maxRuns: definition?.singleCheck ? 1 : status.maxRuns,
+        completedRuns: definition?.singleCheck ? Number(status.completedRuns > 0) : status.completedRuns,
+        hasRestGauge: definition?.restGauge ?? false,
+    };
 }
 
 // KST 오전 6시를 하루 시작점으로 보는 날짜 번호
@@ -83,9 +135,10 @@ export function hasWednesdayResetPassed(
 }
 
 export function calculateAllGeneralTasks(
-    savedData: LocalGeneralStorage
+    savedData: LocalGeneralStorage,
+    now = Date.now(),
+    policy = generalTaskPolicy,
 ): LocalGeneralStorage {
-    const now = Date.now();
 
     const lastUpdated =
         typeof savedData.lastUpdated === "number" &&
@@ -106,6 +159,7 @@ export function calculateAllGeneralTasks(
 
     for (const charName in nextTasks) {
         for (const taskName in nextTasks[charName]) {
+            if (policy.archived.has(taskName)) continue;
             const task = nextTasks[charName][taskName];
 
             if (task.period === "DAILY" && passedDays > 0) {

@@ -2,6 +2,8 @@
 
 import { useMemo } from "react";
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
+import { getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 import { getSelectedRaidGates, getSelectionLabel } from "@/app/lib/tasks/raid-gates";
 import { getRaidDifficultyLabel } from "@/app/lib/tasks/raid-display";
@@ -18,6 +20,7 @@ type CharacterIncomeRow = {
     name: string;
     itemLevel: number;
     isGoldCharacter: boolean;
+    goldMode: RaidGoldMode;
     raids: RaidIncomeRow[];
     gold: number;
     boundGold: number;
@@ -26,21 +29,7 @@ type CharacterIncomeRow = {
 
 const formatGold = (value: number) => Math.max(0, Math.floor(value)).toLocaleString();
 
-function calculateGateIncome(gate: any, isGoldEnabled: boolean, isBonus: boolean) {
-    if (!isGoldEnabled) return { gold: 0, boundGold: 0 };
-
-    let gold = gate.gold ?? 0;
-    let boundGold = gate.boundGold ?? 0;
-    let bonusCost = isBonus ? gate.bonusCost ?? 0 : 0;
-
-    const netBoundGold = Math.max(0, boundGold - bonusCost);
-    bonusCost = Math.max(0, bonusCost - boundGold);
-    const netGold = Math.max(0, gold - bonusCost);
-
-    return { gold: netGold, boundGold: netBoundGold };
-}
-
-function getRaidIncome(raidName: string, raidPref: any, isGoldCharacter: boolean): RaidIncomeRow | null {
+function getRaidIncome(raidName: string, raidPref: CharacterTaskPrefs["raids"][string], goldMode: RaidGoldMode): RaidIncomeRow | null {
     if (!raidPref?.enabled) return null;
 
     const info = raidInformation[raidName];
@@ -48,10 +37,9 @@ function getRaidIncome(raidName: string, raidPref: any, isGoldCharacter: boolean
     const gates = getSelectedRaidGates(raidName, raidPref);
     if (!gates.length) return null;
 
-    const isGoldEnabled = isGoldCharacter && (raidPref.isGold ?? true);
     const income = gates.reduce(
         (sum, gate) => {
-            const gateIncome = calculateGateIncome(gate, isGoldEnabled, raidPref.isBonus ?? false);
+            const gateIncome = getNetGateGold(raidName, gate, goldMode, !!raidPref.isBonus);
             return {
                 gold: sum.gold + gateIncome.gold,
                 boundGold: sum.boundGold + gateIncome.boundGold,
@@ -74,6 +62,7 @@ export default function WeeklyIncomeTab() {
         visibleRoster,
         effectivePrefsByChar,
         safeGoldDesignatedByChar,
+        goldDesignationCount,
         showInitialLoading,
         effectiveHasRoster,
     } = useMyTasksCtx();
@@ -84,10 +73,12 @@ export default function WeeklyIncomeTab() {
             .map((character: any) => {
                 const prefs = effectivePrefsByChar[character.name];
                 const isGoldCharacter = safeGoldDesignatedByChar[character.name] ?? false;
+                const goldMode = getRaidGoldMode(isGoldCharacter, goldDesignationCount);
+                const selectedGoldRaids = prefs ? getSelectedGoldRaids(prefs, true) : new Set<string>();
                 const orderedRaidNames = prefs?.order?.filter((raidName: string) => prefs.raids?.[raidName])
                     ?? Object.keys(prefs?.raids ?? {});
                 const raids = orderedRaidNames
-                    .map((raidName: string) => getRaidIncome(raidName, prefs?.raids?.[raidName], isGoldCharacter))
+                    .map((raidName: string) => getRaidIncome(raidName, prefs?.raids?.[raidName], selectedGoldRaids.has(raidName) ? goldMode : "none"))
                     .filter((row: RaidIncomeRow | null): row is RaidIncomeRow => !!row);
                 const gold = raids.reduce((sum: number, raid: RaidIncomeRow) => sum + raid.gold, 0);
                 const boundGold = raids.reduce((sum: number, raid: RaidIncomeRow) => sum + raid.boundGold, 0);
@@ -96,6 +87,7 @@ export default function WeeklyIncomeTab() {
                     name: character.name,
                     itemLevel: character.itemLevelNum ?? 0,
                     isGoldCharacter,
+                    goldMode,
                     raids,
                     gold,
                     boundGold,
@@ -103,13 +95,13 @@ export default function WeeklyIncomeTab() {
                 };
             })
             .filter((row) => row.raids.length > 0);
-    }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar]);
+    }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, goldDesignationCount]);
 
     const summary = useMemo(() => {
         const gold = incomeRows.reduce((sum, row) => sum + row.gold, 0);
         const boundGold = incomeRows.reduce((sum, row) => sum + row.boundGold, 0);
         const raidCount = incomeRows.reduce((sum, row) => sum + row.raids.length, 0);
-        const goldCharacterCount = incomeRows.filter((row) => row.isGoldCharacter).length;
+        const goldCharacterCount = incomeRows.filter((row) => row.goldMode !== "none").length;
 
         return {
             gold,
@@ -179,11 +171,11 @@ export default function WeeklyIncomeTab() {
                         </thead>
                         <tbody className="divide-y divide-[var(--overlay-ink)]/5">
                             {incomeRows.map((row) => (
-                                <tr key={row.name} className={row.isGoldCharacter ? "text-gray-300" : "text-gray-500"}>
+                                <tr key={row.name} className={row.goldMode !== "none" ? "text-gray-300" : "text-gray-500"}>
                                     <td className="px-5 py-4 align-top text-center">
                                         <div className="font-bold text-white">{row.name}</div>
                                         <div className="mt-1 text-xs text-gray-500">
-                                            {row.itemLevel.toLocaleString()} / {row.isGoldCharacter ? "골드 포함" : "골드 제외"}
+                                            {row.itemLevel.toLocaleString()} / {row.goldMode === "character-bound" ? "캐릭터 귀속" : row.isGoldCharacter ? "골드 포함" : "골드 제외"}
                                         </div>
                                     </td>
                                     <td className="px-5 py-4 text-center">

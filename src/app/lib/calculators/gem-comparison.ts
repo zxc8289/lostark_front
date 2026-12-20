@@ -1,8 +1,18 @@
+const valid = (price: number) => Number.isFinite(price) && price > 0;
+
 export function compareGemPrices(targetPrice: number, lowerDamagePrice: number, lowerCooldownPrice: number) {
-  const valid = (price: number) => Number.isFinite(price) && price > 0;
   const lowerPrices = [lowerDamagePrice, lowerCooldownPrice].filter(valid);
   const lowerUnitPrice = lowerPrices.length ? Math.min(...lowerPrices) : 0;
-  const synthesisCost = lowerUnitPrice * 3;
+  return compareGemSynthesis(targetPrice, lowerUnitPrice, 3);
+}
+
+export const WINTER_GEM_RECIPES = [
+  { target: "성휘의 보석 1레벨", ingredient: "광휘의 보석 10레벨", quantity: 3 },
+  { target: "성휘의 보석 2레벨", ingredient: "성휘의 보석 1레벨", quantity: 2 },
+] as const;
+
+export function compareGemSynthesis(targetPrice: number, lowerUnitPrice: number, quantity: number) {
+  const synthesisCost = valid(lowerUnitPrice) ? lowerUnitPrice * quantity : 0;
   const canCalculate = valid(targetPrice) && valid(synthesisCost);
   const diff = canCalculate ? synthesisCost - targetPrice : 0;
   return {

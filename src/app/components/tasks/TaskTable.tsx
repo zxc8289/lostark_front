@@ -1,6 +1,8 @@
 // components/tasks/TaskTable.tsx
 "use client";
 
+import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
+
 import { useMemo, useState, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
 import { raidInformation } from "@/server/data/raids";
@@ -238,7 +240,7 @@ function SortableCharacterRow({
 
                         const checkedSet = new Set(p.gates ?? []);
                         const allGates: number[] = gatesDef.map(g => g.index);
-                        const isBonus = !!p.isBonus;
+                        const isBonus = !!p.isBonus && isRaidBonusAvailable(raidId);
                         const assignedGroups = partyAssignments?.[char.name]?.[raidId] ?? [];
 
                         return (

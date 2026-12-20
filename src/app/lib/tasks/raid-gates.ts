@@ -6,6 +6,23 @@ export type RaidDifficultySelection = {
     gateDifficulties?: GateDifficulties;
 };
 
+type RaidEntryRequirements = {
+    level: number;
+    entryCombatPower?: number;
+};
+
+export function meetsRaidEntryRequirements(
+    requirements: RaidEntryRequirements,
+    itemLevel: number,
+    combatPower?: string | number,
+) {
+    if (itemLevel < requirements.level) return false;
+    if (requirements.entryCombatPower === undefined) return true;
+
+    const power = Number(String(combatPower ?? "").replace(/,/g, ""));
+    return Number.isFinite(power) && power >= requirements.entryCombatPower;
+}
+
 export function getGateDifficulty(selection: RaidDifficultySelection, gate: number): DifficultyKey {
     return selection.gateDifficulties?.[gate] ?? selection.difficulty;
 }
@@ -31,6 +48,20 @@ export function getSelectionLevel(raidName: string, selection: RaidDifficultySel
     const info = raidInformation[raidName];
     if (!info) return 0;
     return Math.max(0, ...getSelectedRaidGates(raidName, selection).map(gate => info.difficulty[gate.difficulty]?.level ?? 0));
+}
+
+export function getSelectionEntryRequirements(
+    raidName: string,
+    selection: RaidDifficultySelection,
+): RaidEntryRequirements {
+    const difficulty = raidInformation[raidName]?.difficulty;
+    const selectedDifficulties = getSelectedRaidGates(raidName, selection)
+        .map((gate) => difficulty?.[gate.difficulty]);
+    const combatPower = Math.max(0, ...selectedDifficulties.map((entry) => entry?.entryCombatPower ?? 0));
+    return {
+        level: Math.max(0, ...selectedDifficulties.map((entry) => entry?.level ?? 0)),
+        entryCombatPower: combatPower > 0 ? combatPower : undefined,
+    };
 }
 
 export function hasMatchingGateDifficulties(

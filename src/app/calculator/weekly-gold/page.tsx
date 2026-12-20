@@ -1,5 +1,7 @@
 "use client";
 
+import { MAX_GOLD_CHARACTERS, raidRewardPolicy } from "@/app/lib/tasks/raid-reward-policy";
+
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { useEffect, useMemo, useState } from "react";
 import {
@@ -20,7 +22,8 @@ type CharacterForm = {
     id: string;
     name: string;
     itemLevel: string;
-    raidIds: [string, string, string];
+    combatPower?: string | number;
+    raidIds: string[];
     earnsGold: boolean;
 };
 
@@ -28,6 +31,7 @@ type ApiRosterCharacter = {
     name?: string;
     itemLevel?: string;
     itemLevelNum?: number;
+    combatPower?: string | number;
 };
 
 const STORAGE_KEY = "loacheck_weekly_gold_calculator";
@@ -40,30 +44,27 @@ function makeCharacter(index: number): CharacterForm {
         id: `${Date.now()}_${Math.random().toString(36).slice(2)}`,
         name: `캐릭터 ${index}`,
         itemLevel: "1640",
-        raidIds: ["", "", ""],
-        earnsGold: index <= 6,
+        raidIds: [],
+        earnsGold: index <= MAX_GOLD_CHARACTERS,
     };
 }
 
-function normalizeCharacters(value: unknown, availableRaidIds: ReadonlySet<string>): CharacterForm[] {
+function normalizeCharacters(value: unknown): CharacterForm[] {
     if (!Array.isArray(value)) return [makeCharacter(1)];
 
     const normalized = value
         .map((character, index) => {
             const source = character as Partial<CharacterForm>;
             const raidIds = Array.isArray(source.raidIds)
-                ? source.raidIds.map((id) => availableRaidIds.has(id) ? id : "")
+                ? source.raidIds.filter((id) => typeof id === "string" && id.length > 0)
                 : [];
 
             return {
                 id: String(source.id || `${Date.now()}_${index}`),
                 name: String(source.name || `캐릭터 ${index + 1}`),
                 itemLevel: String(source.itemLevel || "1640"),
-                raidIds: [
-                    raidIds[0] ?? "",
-                    raidIds[1] ?? "",
-                    raidIds[2] ?? "",
-                ] as [string, string, string],
+                combatPower: typeof source.combatPower === "string" || typeof source.combatPower === "number" ? source.combatPower : undefined,
+                raidIds,
                 earnsGold: source.earnsGold !== false,
             };
         })
@@ -87,17 +88,13 @@ export default function WeeklyGoldCalculatorPage() {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) {
                 const parsed = JSON.parse(saved);
-                setCharacters(normalizeCharacters(parsed.characters, new Set(raidOptions.map(({ id }) => id))));
+                setCharacters(normalizeCharacters(parsed.characters));
                 if (parsed.sortMode === "latest" || parsed.sortMode === "gold") setSortMode(parsed.sortMode);
                 if (typeof parsed.goldLimitEnabled === "boolean") setGoldLimitEnabled(parsed.goldLimitEnabled);
             } else {
                 const firstCharacter = makeCharacter(1);
-                const recommended = recommendWeeklyGoldRaids(1640, raidOptions, "gold", 3);
-                firstCharacter.raidIds = [
-                    recommended[0]?.id ?? "",
-                    recommended[1]?.id ?? "",
-                    recommended[2]?.id ?? "",
-                ];
+                const recommended = recommendWeeklyGoldRaids(1640, raidOptions, "gold");
+                firstCharacter.raidIds = recommended.map(({ id }) => id);
                 setCharacters([firstCharacter]);
             }
         } catch { }
@@ -162,18 +159,15 @@ export default function WeeklyGoldCalculatorPage() {
             const rosterCharacters = sortedRoster
                 .map((character, index) => {
                     const itemLevel = Number(character.itemLevelNum) || parseItemLevel(character.itemLevel ?? "");
-                    const recommended = recommendWeeklyGoldRaids(itemLevel, raidOptions, sortMode, 3);
+                    const recommended = recommendWeeklyGoldRaids(itemLevel, raidOptions, sortMode, { combatPower: character.combatPower });
 
                     return {
                         id: `${character.name || "character"}_${index}_${Date.now()}`,
                         name: character.name || `캐릭터 ${index + 1}`,
                         itemLevel: itemLevel > 0 ? String(itemLevel) : "0",
-                        raidIds: [
-                            recommended[0]?.id ?? "",
-                            recommended[1]?.id ?? "",
-                            recommended[2]?.id ?? "",
-                        ] as [string, string, string],
-                        earnsGold: index < 6,
+                        combatPower: character.combatPower,
+                        raidIds: recommended.map(({ id }) => id),
+                        earnsGold: index < MAX_GOLD_CHARACTERS,
                     };
                 })
                 .filter((character) => parseItemLevel(character.itemLevel) > 0);
@@ -205,16 +199,12 @@ export default function WeeklyGoldCalculatorPage() {
                     parseItemLevel(character.itemLevel),
                     raidOptions,
                     sortMode,
-                    3
+                    { combatPower: character.combatPower },
                 );
 
                 return {
                     ...character,
-                    raidIds: [
-                        recommended[0]?.id ?? "",
-                        recommended[1]?.id ?? "",
-                        recommended[2]?.id ?? "",
-                    ],
+                    raidIds: recommended.map(({ id }) => id),
                 };
             })
         );
@@ -248,7 +238,7 @@ export default function WeeklyGoldCalculatorPage() {
                             주간 레이드 수익 계산기
                         </h1>
                         <p className="max-w-3xl break-keep text-sm leading-relaxed text-gray-400">
-                            캐릭터별 아이템 레벨과 레이드 3개를 기준으로 이번 주 거래 가능 골드, 귀속 골드,
+                            캐릭터별 아이템 레벨과 레이드 {raidRewardPolicy.maxGoldRaids}개를 기준으로 이번 주 거래 가능 골드, 귀속 골드,
                             전체 레이드 수익을 간단하게 계산합니다.
                         </p>
                     </div>
@@ -339,7 +329,7 @@ export default function WeeklyGoldCalculatorPage() {
                         <HelpDisclosure title="사용법">
                             <ol className="space-y-2 break-keep text-[13px] leading-relaxed text-gray-400">
                                 <li>1. 캐릭터명으로 원정대를 불러옵니다.</li>
-                                <li>2. 아이템 레벨 기준으로 가능한 레이드 3개를 자동 추천합니다.</li>
+                                <li>2. 아이템 레벨 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
                                 <li>3. 거래 가능 골드와 귀속 골드를 나누어 합산합니다.</li>
                                 <li>4. 6캐릭 제한을 켜면 아이템 레벨 상위 6캐릭터만 계산합니다.</li>
                             </ol>
@@ -355,7 +345,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         캐릭터명으로 원정대 불러오기
                                     </h2>
                                     <p className="mt-1 break-keep text-xs leading-relaxed text-gray-500">
-                                        검색한 캐릭터의 원정대 목록을 불러와 아이템 레벨 기준으로 레이드 3개를 자동 추천합니다.
+                                        검색한 캐릭터의 원정대 목록을 불러와 아이템 레벨 기준으로 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.
                                     </p>
                                 </div>
                             </div>
@@ -435,7 +425,7 @@ export default function WeeklyGoldCalculatorPage() {
                             <div className="border-b border-[var(--overlay-ink)]/5 px-5 py-4">
                                 <h2 className="text-sm font-bold text-white sm:text-base">계산 결과 상세</h2>
                                 <p className="mt-1 text-xs text-gray-500 break-keep">
-                                    아이템 레벨 기준으로 자동 추천된 레이드 3개를 캐릭터별로 보여줍니다.
+                                    아이템 레벨 기준으로 자동 추천된 레이드 {raidRewardPolicy.maxGoldRaids}개를 캐릭터별로 보여줍니다.
                                 </p>
                             </div>
                             <div className="overflow-x-auto">
@@ -455,7 +445,7 @@ export default function WeeklyGoldCalculatorPage() {
                                                 <td className="px-5 py-4 align-top text-center">
                                                     <div className="font-bold text-white">{character.name}</div>
                                                     <div className="mt-1 text-xs text-gray-500">
-                                                        {character.itemLevel || 0} / {character.earnsGold ? "골드 포함" : "골드 제외"}
+                                                        {character.itemLevel || 0} / {character.goldMode === "character-bound" ? "캐릭터 귀속" : character.earnsGold ? "골드 포함" : "골드 제외"}
                                                     </div>
                                                 </td>
                                                 <td className="px-5 py-4 text-center">

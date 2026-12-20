@@ -1,5 +1,8 @@
 "use client";
 
+import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, MAX_GOLD_CHARACTERS } from "@/app/lib/tasks/raid-reward-policy";
+import { getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
+
 import { FormEvent, useEffect, useMemo, useState } from "react";
 import TaskCard from "../components/tasks/TaskCard";
 import EditTasksModal from "../components/tasks/EditTasksModal";
@@ -673,18 +676,14 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         }
       }
 
-      const isGoldEarn = safeGoldDesignatedByChar[c.name] ?? false;
-      const totalGold = (p.gates ?? []).reduce((sum: number, gi: number) => {
-        const g = diff.gates.find((x: any) => x.index === gi);
-        if (!g) return sum;
-        const baseGold = (isGoldEarn && p.isGold) ? (g.gold ?? 0) : 0;
-        const bGold = (isGoldEarn && p.isGold) ? (g.boundGold ?? 0) : 0;
-        let cost = p.isBonus ? (g.bonusCost ?? 0) : 0;
-        const netBoundGold = Math.max(0, bGold - cost);
-        cost = Math.max(0, cost - bGold);
-        const netGold = Math.max(0, baseGold - cost);
-        return sum + netGold + netBoundGold;
-      }, 0);
+      const goldMode = getRaidGoldMode(!!safeGoldDesignatedByChar[c.name], goldDesignationCount);
+      const totalGold = getSelectedGoldRaids(prefs).has(raidName)
+        ? getSelectedRaidGates(raidName, p).reduce((sum, gate) => {
+          if (!p.gates?.includes(gate.index)) return sum;
+          const income = getNetGateGold(raidName, gate, goldMode, !!p.isBonus);
+          return sum + income.gold + income.boundGold;
+        }, 0)
+        : 0;
 
       const right = <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">{totalGold.toLocaleString()}g</span>;
 
@@ -693,7 +692,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         element: (
           <TaskCard
             key={`${c.name}-${raidName}-${p.difficulty}`}
-            kind={info.kind} raidName={raidName} difficulty={p.difficulty} isBonus={p.isBonus} gates={p.gates} right={right}
+            kind={info.kind} raidName={raidName} difficulty={p.difficulty} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates} right={right}
             assignedGroups={partyAssignments[c.name]?.[raidName] ?? []}
             onToggleGate={(gate) => {
               const allGateIdx = (diff.gates ?? []).map((g: any) => g.index);
@@ -963,13 +962,15 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     if (baseGoldData && Object.keys(baseGoldData).length > 0) return baseGoldData;
     const sorted = [...(currentActiveAccount?.summary?.roster ?? [])].sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
     const fallback: Record<string, boolean> = {};
-    sorted.forEach((c, index) => { fallback[c.name] = index < 6; });
+    sorted.forEach((c, index) => { fallback[c.name] = index < MAX_GOLD_CHARACTERS; });
     return fallback;
   }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, currentActiveAccount]);
 
+  const fullRoster = currentActiveAccount?.summary?.roster ?? [];
+  const goldDesignationCount = countGoldDesignations(safeGoldDesignatedByChar, fullRoster);
   const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0 } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
-    return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar) as any;
-  }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar]);
+    return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster) as any;
+  }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster]);
 
   const isAllCleared = (totalRemainingGold === 0 && totalRemainingBoundGold === 0) && (totalGold > 0 || totalBoundGold > 0);
 
@@ -1035,7 +1036,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     handleTableToggleGate, setEditingChar, rosterOrder, isDragEnabled, setRosterOrder,
     visibleRoster, cardRosterOrder, buildTasksFor, effectivePrefsByChar,
     handleSingleCharacterAllClear, setCharPrefs, setCardRosterOrder, currentActiveAccount,
-    safeGoldDesignatedByChar, partyAssignments
+    safeGoldDesignatedByChar, goldDesignationCount, partyAssignments
   };
 
   return (

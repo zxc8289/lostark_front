@@ -12,6 +12,7 @@ import {
     PackageOpen,
 } from "lucide-react";
 import Image from "next/image";
+import { isRaidBonusAvailable, isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
 import { DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
 
 const REWARD_ICONS: Record<string, string> = {
@@ -181,6 +182,8 @@ export default function RaidInfoPage() {
     }, [act, diff]);
 
     const currentRaidData = raidInformation[act];
+    const hasGoldReward = isRaidGoldEligible(act);
+    const hasBonusReward = isRaidBonusAvailable(act);
 
     const availableDiffs = currentRaidData
         ? (Object.keys(currentRaidData.difficulty) as DifficultyKey[])
@@ -395,7 +398,7 @@ export default function RaidInfoPage() {
                                     </div>
                                 </div>
 
-                                {currentDiffData?.gold !== undefined && currentDiffData.gold > 0 && (
+                                {hasGoldReward && currentDiffData?.gold !== undefined && currentDiffData.gold > 0 && (
                                     <div>
                                         <div className="text-xs text-gray-500">일반 골드</div>
                                         <div className="text-yellow-400 font-bold text-lg flex items-center justify-end gap-1">
@@ -405,7 +408,7 @@ export default function RaidInfoPage() {
                                     </div>
                                 )}
 
-                                {currentDiffData?.boundGold !== undefined &&
+                                {hasGoldReward && currentDiffData?.boundGold !== undefined &&
                                     currentDiffData.boundGold > 0 && (
                                         <div>
                                             <div className="text-xs text-gray-500">귀속 골드</div>
@@ -416,7 +419,7 @@ export default function RaidInfoPage() {
                                         </div>
                                     )}
 
-                                {totalBonusCost > 0 && (
+                                {hasBonusReward && totalBonusCost > 0 && (
                                     <div>
                                         <div className="text-xs text-gray-500">더보기 골드</div>
                                         <div className="text-[#FF8585] font-bold text-lg flex items-center justify-end gap-1">
@@ -462,8 +465,8 @@ export default function RaidInfoPage() {
 
                                                     <td className="py-5 px-5 align-top">
                                                         <RewardList
-                                                            text={row.bonusRewards}
-                                                            cost={row.bonusCost}
+                                                            text={hasBonusReward ? row.bonusRewards : ""}
+                                                            cost={hasBonusReward ? row.bonusCost : undefined}
                                                         />
                                                     </td>
                                                 </tr>
@@ -483,7 +486,7 @@ export default function RaidInfoPage() {
                                                 </td>
 
                                                 <td className="py-5 px-5 align-top">
-                                                    {aggregatedRewards.bonus ? (
+                                                    {hasBonusReward && aggregatedRewards.bonus ? (
                                                         <RewardList
                                                             text={aggregatedRewards.bonus}
                                                             cost={totalBonusCost}
@@ -524,8 +527,8 @@ export default function RaidInfoPage() {
                                                         더보기 보상
                                                     </div>
                                                     <RewardList
-                                                        text={row.bonusRewards}
-                                                        cost={row.bonusCost}
+                                                        text={hasBonusReward ? row.bonusRewards : ""}
+                                                        cost={hasBonusReward ? row.bonusCost : undefined}
                                                     />
                                                 </div>
                                             </div>
@@ -559,7 +562,7 @@ export default function RaidInfoPage() {
                                                     총 더보기 보상
                                                 </div>
 
-                                                {aggregatedRewards.bonus ? (
+                                                {hasBonusReward && aggregatedRewards.bonus ? (
                                                     <RewardList
                                                         text={aggregatedRewards.bonus}
                                                         cost={totalBonusCost}

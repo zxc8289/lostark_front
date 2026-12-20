@@ -18,6 +18,19 @@ export type CalendarContent = {
     RewardItems?: { Items?: { Name: string; Icon: string; Grade: string }[] | null }[] | null;
 };
 
+type CalendarContentRules = {
+    bossCategory: string;
+    bossLabel: string;
+    showChaosGate: boolean;
+};
+
+// 월드 보스의 실제 CategoryName을 확인한 뒤 일정 표시를 전환합니다.
+export const calendarContentRules: CalendarContentRules = {
+    bossCategory: "필드보스",
+    bossLabel: "필드 보스",
+    showChaosGate: true,
+};
+
 export function getGameDateString(now: Date) {
     // Korean game days reset at 06:00 KST, regardless of the browser/server zone.
     return new Date(now.getTime() + 3 * 60 * 60 * 1000).toISOString().slice(0, 10);
@@ -37,7 +50,11 @@ export function isCalendarDate(date: string) {
         && Number.isFinite(Date.parse(date)) && new Date(date).toISOString().slice(0, 10) === date;
 }
 
-export function buildCalendarSchedule(data: CalendarContent[], date: string): CalendarSchedule {
+export function buildCalendarSchedule(
+    data: CalendarContent[],
+    date: string,
+    rules = calendarContentRules,
+): CalendarSchedule {
     const nextDate = new Date(`${date}T00:00:00Z`);
     nextDate.setUTCDate(nextDate.getUTCDate() + 1);
     const start = `${date}T06:00:00`;
@@ -55,10 +72,10 @@ export function buildCalendarSchedule(data: CalendarContent[], date: string): Ca
                 return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
             }));
         if (!times.length) continue;
-        if (content.CategoryName === "필드보스") {
+        if (content.CategoryName === rules.bossCategory) {
             result.bossTimes.push(...times);
             result.bossImage ||= content.ContentsIcon;
-        } else if (content.CategoryName === "카오스게이트") {
+        } else if (rules.showChaosGate && content.CategoryName === "카오스게이트") {
             result.gateTimes.push(...times);
             result.gateImage ||= content.ContentsIcon;
         } else if (content.CategoryName === "모험 섬") {

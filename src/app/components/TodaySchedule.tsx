@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Map, Skull, Swords } from "lucide-react";
-import { fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
+import { calendarContentRules, fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
 import IslandScheduleDetails from "./IslandScheduleDetails";
 
 export default function TodaySchedule() {
@@ -148,7 +148,7 @@ export default function TodaySchedule() {
                             ) : (
                                 <Skull size={15} className={status.hasFieldBoss ? "text-gray-300" : "text-gray-600"} />
                             )}
-                            <span className="text-sm font-bold text-gray-400">필드 보스</span>
+                            <span className="text-sm font-bold text-gray-400">{calendarContentRules.bossLabel}</span>
                         </div>
                         <div className="flex items-center gap-2">
                             <span className={`text-sm sm:text-base font-bold ${status.hasFieldBoss ? "text-white" : "text-white"}`}>
@@ -160,6 +160,7 @@ export default function TodaySchedule() {
                         </div>
                     </div>
 
+                    {calendarContentRules.showChaosGate && <>
                     <div className="w-px h-8 bg-[var(--overlay-ink)]/10" />
 
                     {/* 카오스게이트 */}
@@ -181,6 +182,7 @@ export default function TodaySchedule() {
                             </span>
                         </div>
                     </div>
+                    </>}
                 </div>
             </div>
             {/* 섬 목록 or 로딩 */}

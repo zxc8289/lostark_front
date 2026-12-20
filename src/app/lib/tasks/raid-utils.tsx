@@ -1,8 +1,9 @@
     // app/lib/tasks/raid-utils.ts
     import { raidInformation, type DifficultyKey } from "@/server/data/raids";
     import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-    import { getSelectedRaidGates, getSelectionLevel } from "@/app/lib/tasks/raid-gates";
+    import { getSelectedRaidGates, getSelectionLevel, meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
     import type { RosterCharacter } from "@/app/components/AddAccount";
+    import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidGoldEligible, MAX_GOLD_CHARACTERS, raidRewardPolicy } from "./raid-reward-policy";
 
     /* ─────────────────────────────
     * 공통 유틸: 레벨 / 관문 / 요약
@@ -234,6 +235,7 @@
         roster: RosterCharacter[],
         prefsByChar: Record<string, CharacterTaskPrefs>,
         goldDesignatedByChar?: Record<string, boolean>,
+        fullRoster: RosterCharacter[] = roster,
     ): RaidSummary {
         let taskCount = 0;
         let charCount = 0;
@@ -241,11 +243,13 @@
         let goldTotal = 0;
         let boundGoldRemain = 0;
         let boundGoldTotal = 0;
+        const designatedCount = countGoldDesignations(goldDesignatedByChar ?? {}, fullRoster);
 
         for (const char of roster) {
             const prefs = prefsByChar[char.name];
             if (!prefs) continue;
-            const isGoldEarn = goldDesignatedByChar ? (goldDesignatedByChar[char.name] ?? false) : true;
+            const goldMode = getRaidGoldMode(!goldDesignatedByChar || !!goldDesignatedByChar[char.name], designatedCount);
+            const selectedGoldRaids = getSelectedGoldRaids(prefs);
 
             let hasRemainingForChar = false;
 
@@ -259,51 +263,17 @@
                 if (!gatesDef.length) continue;
 
                 const gates = p.gates ?? [];
-                const isBonus = p.isBonus ?? false;
-
-                // 전체 골드 계산
-                let totalGoldForRaid = 0;
-                let totalBoundGoldForRaid = 0;
-                gatesDef.forEach((g) => {
-                    // 🔥 수정된 부분: (isGoldEarn && p.isGold) 로 체크
-                    const baseGold = (isGoldEarn && p.isGold) ? (g.gold ?? 0) : 0;
-                    const bGold = (isGoldEarn && p.isGold) ? (g.boundGold ?? 0) : 0;
-                    let cost = isBonus ? (g.bonusCost ?? 0) : 0;
-
-                    const netBoundGold = Math.max(0, bGold - cost);
-                    cost = Math.max(0, cost - bGold);
-                    const netGold = Math.max(0, baseGold - cost);
-
-                    totalGoldForRaid += netGold;
-                    totalBoundGoldForRaid += netBoundGold;
-                });
-
-                // 완료한 관문 골드 계산
-                let selectedGoldForRaid = 0;
-                let selectedBoundGoldForRaid = 0;
-                gates.forEach((gi) => {
-                    const g = gatesDef.find((x) => x.index === gi);
-                    if (!g) return;
-
-                    // 🔥 수정된 부분: (isGoldEarn && p.isGold) 로 체크
-                    const baseGold = (isGoldEarn && p.isGold) ? (g.gold ?? 0) : 0;
-                    const bGold = (isGoldEarn && p.isGold) ? (g.boundGold ?? 0) : 0;
-                    let cost = isBonus ? (g.bonusCost ?? 0) : 0;
-
-                    const netBoundGold = Math.max(0, bGold - cost);
-                    cost = Math.max(0, cost - bGold);
-                    const netGold = Math.max(0, baseGold - cost);
-
-                    selectedGoldForRaid += netGold;
-                    selectedBoundGoldForRaid += netBoundGold;
-                });
-
-                // 누적 합산 (기존과 동일)
-                goldRemain += Math.max(0, totalGoldForRaid - selectedGoldForRaid);
-                goldTotal += totalGoldForRaid;
-
-                boundGoldRemain += Math.max(0, totalBoundGoldForRaid - selectedBoundGoldForRaid);
-                boundGoldTotal += totalBoundGoldForRaid;
+                if (selectedGoldRaids.has(raidName)) {
+                    for (const gate of gatesDef) {
+                        const income = getNetGateGold(raidName, gate, goldMode, !!p.isBonus);
+                        goldTotal += income.gold;
+                        boundGoldTotal += income.boundGold;
+                        if (!gates.includes(gate.index)) {
+                            goldRemain += income.gold;
+                            boundGoldRemain += income.boundGold;
+                        }
+                    }
+                }
 
                 // 남은 숙제 / 캐릭터 계산
                 const lastGateIndex = gatesDef.reduce(
@@ -334,10 +304,11 @@
     }
 
 
-    export function autoSelectTop3Raids(
+    function autoSelectGoldRaids(
         ilvl: number,
         prev?: CharacterTaskPrefs,
-        sortType: "latest" | "gold" = "latest"
+        sortType: "latest" | "gold" = "latest",
+        combatPower?: string,
     ): CharacterTaskPrefs {
         const raidEntries = Object.entries(raidInformation);
         const updatedRaids: CharacterTaskPrefs["raids"] = { ...(prev?.raids ?? {}) };
@@ -349,6 +320,7 @@
         }[] = [];
 
         for (const [raidName, info] of raidEntries) {
+            if (!isRaidGoldEligible(raidName)) continue;
 
             const nightmare = info.difficulty["나메"];
             const hard = info.difficulty["하드"];
@@ -358,15 +330,15 @@
             let levelReq = 0;
             let diffInfo = null;
 
-            if (nightmare && ilvl >= nightmare.level) {
+            if (nightmare && meetsRaidEntryRequirements(nightmare, ilvl, combatPower)) {
                 pickedDiff = "나메";
                 levelReq = nightmare.level;
                 diffInfo = nightmare;
-            } else if (hard && ilvl >= hard.level) {
+            } else if (hard && meetsRaidEntryRequirements(hard, ilvl, combatPower)) {
                 pickedDiff = "하드";
                 levelReq = hard.level;
                 diffInfo = hard;
-            } else if (normal && ilvl >= normal.level) {
+            } else if (normal && meetsRaidEntryRequirements(normal, ilvl, combatPower)) {
                 pickedDiff = "노말";
                 levelReq = normal.level;
                 diffInfo = normal;
@@ -385,8 +357,7 @@
             });
         }
 
-        // ✨ 사용자가 선택한 정렬 방식(sortType)에 따라 상위 3개 추출
-        const top3 = candidates.sort((a, b) => {
+        const selected = candidates.sort((a, b) => {
             const infoA = raidInformation[a.raidName];
             const infoB = raidInformation[b.raidName];
 
@@ -404,9 +375,10 @@
                 if (b.gold !== a.gold) return b.gold - a.gold;
                 return b.levelReq - a.levelReq;
             }
-        }).slice(0, 3);
+        }).slice(0, raidRewardPolicy.maxGoldRaids);
 
         for (const [raidName, pref] of Object.entries(updatedRaids)) {
+            if (!isRaidGoldEligible(raidName)) continue;
             updatedRaids[raidName] = {
                 ...pref,
                 enabled: false,
@@ -416,7 +388,7 @@
             };
         }
 
-        for (const { raidName, difficulty } of top3) {
+        for (const { raidName, difficulty } of selected) {
             updatedRaids[raidName] = {
                 ...(updatedRaids[raidName] ?? { gates: [] }),
                 enabled: true,
@@ -426,7 +398,10 @@
             };
         }
 
-        const order = top3.map((x) => x.raidName);
+        const previousOrder = [...(prev?.order ?? []), ...Object.keys(prev?.raids ?? {})];
+        const trackedWithoutGold = [...new Set(previousOrder)]
+            .filter((name) => prev?.raids[name]?.enabled && !isRaidGoldEligible(name));
+        const order = [...selected.map(({ raidName }) => raidName), ...trackedWithoutGold];
 
         return { raids: updatedRaids, order };
     }
@@ -457,7 +432,7 @@
 
         const targetCharacters = sorted.slice(0, Math.max(0, charCount));
         const targetNames = new Set(targetCharacters.map((c) => c.name));
-        const goldTargetCharacters = targetCharacters.slice(0, 6);
+        const goldTargetCharacters = targetCharacters.slice(0, MAX_GOLD_CHARACTERS);
         const goldTargetNames = new Set(goldTargetCharacters.map((c) => c.name));
 
         const nextVisibleByChar: Record<string, boolean> = {};
@@ -475,7 +450,7 @@
         for (const c of targetCharacters) {
             const ilvlNum = c.itemLevelNum ?? 0;
             const prevPrefs = nextPrefsByChar[c.name] ?? { raids: {} };
-            nextPrefsByChar[c.name] = autoSelectTop3Raids(ilvlNum, prevPrefs, sortType);
+            nextPrefsByChar[c.name] = autoSelectGoldRaids(ilvlNum, prevPrefs, sortType, c.combatPower);
         }
 
         return {
@@ -487,7 +462,7 @@
 
     /**
      * 기존 유저 데이터 호환(마이그레이션) 함수
-     * isGold 속성이 없는 과거 데이터인 경우, 켜져있는 레이드 중 상위 3개를 찾아 isGold: true로 맞춰줍니다.
+     * isGold 속성이 없는 과거 데이터에 기존 골드 선택 정책을 적용합니다.
      */
     export function migrateLegacyPrefs(prefs: CharacterTaskPrefs): CharacterTaskPrefs {
         if (!prefs || !prefs.raids) return prefs;
@@ -512,17 +487,15 @@
             return sanitizedPrefs;
         }
 
-        // 과거 데이터 처리: 켜져있는(enabled) 레이드 중 골드량이 높은 상위 3개 추출
         const enabledRaids = Object.entries(nextRaids)
-            .filter(([, r]) => r.enabled)
+            .filter(([raidName, r]) => r.enabled && isRaidGoldEligible(raidName))
             .map(([raidName, r]) => {
                 const totalGold = getSelectedRaidGates(raidName, r).reduce((sum, g) => sum + (g.gold || 0), 0);
                 return { raidName, totalGold };
             })
             .sort((a, b) => b.totalGold - a.totalGold) // 골드 높은 순 정렬
-            .slice(0, 3); // 최대 3개까지만 자르기
+            .slice(0, raidRewardPolicy.maxGoldRaids);
 
-        // 추출된 상위 3개는 isGold: true 부여
         enabledRaids.forEach(({ raidName }) => {
             nextRaids[raidName] = { ...nextRaids[raidName], isGold: true };
         });

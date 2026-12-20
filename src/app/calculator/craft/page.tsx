@@ -1,5 +1,6 @@
 "use client";
 
+import { CRAFT_MARKET_ITEMS, CRAFT_RECIPES as RECIPES, type CraftRecipe } from "@/app/lib/calculators/craft-recipes";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { Fragment, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {
@@ -10,18 +11,6 @@ import {
     RefreshCw,
     RotateCcw,
 } from "lucide-react";
-
-type CraftRecipe = {
-    id: string;
-    name: string;
-    outputItem: string;
-    group: "상급 아비도스" | "아비도스" | "최상급 오레하";
-    source: "벌목" | "고고학" | "채광" | "식물채집" | "낚시" | "수렵";
-    outputCount: number;
-    activity: number;
-    baseCraftGold: number;
-    materials: { name: string; quantity: number }[];
-};
 
 type Settings = {
     saleFeeRate: string;
@@ -34,90 +23,7 @@ type PriceMap = Record<string, string>;
 const PRICE_STORAGE_KEY = "loacheck_craft_calculator_prices";
 const SETTINGS_STORAGE_KEY = "loacheck_craft_calculator_settings";
 
-const SOURCE_MATERIALS: Record<CraftRecipe["source"], { common: string; uncommon: string; oreha: string; abydos: string }> = {
-    벌목: { common: "목재", uncommon: "부드러운 목재", oreha: "튼튼한 목재", abydos: "아비도스 목재" },
-    고고학: { common: "고대 유물", uncommon: "희귀한 유물", oreha: "오레하 유물", abydos: "아비도스 유물" },
-    채광: { common: "철광석", uncommon: "묵직한 철광석", oreha: "단단한 철광석", abydos: "아비도스 철광석" },
-    식물채집: { common: "들꽃", uncommon: "수줍은 들꽃", oreha: "화사한 들꽃", abydos: "아비도스 들꽃" },
-    낚시: { common: "생선", uncommon: "붉은 살 생선", oreha: "오레하 태양 잉어", abydos: "아비도스 태양 잉어" },
-    수렵: { common: "두툼한 생고기", uncommon: "다듬은 생고기", oreha: "오레하 두툼한 생고기", abydos: "아비도스 두툼한 생고기" },
-};
-
-const SOURCES = Object.keys(SOURCE_MATERIALS) as CraftRecipe["source"][];
-
-function makeRecipe(
-    group: CraftRecipe["group"],
-    source: CraftRecipe["source"],
-    config: {
-        outputItem: string;
-        outputCount: number;
-        activity: number;
-        baseCraftGold: number;
-        common: number;
-        uncommon: number;
-        special: number;
-        specialKind: "oreha" | "abydos";
-    }
-): CraftRecipe {
-    const materials = SOURCE_MATERIALS[source];
-
-    return {
-        id: `${group}-${source}`,
-        name: `${config.outputItem}(${source})`,
-        outputItem: config.outputItem,
-        group,
-        source,
-        outputCount: config.outputCount,
-        activity: config.activity,
-        baseCraftGold: config.baseCraftGold,
-        materials: [
-            { name: materials.common, quantity: config.common },
-            { name: materials.uncommon, quantity: config.uncommon },
-            { name: materials[config.specialKind], quantity: config.special },
-        ],
-    };
-}
-
-const RECIPES: CraftRecipe[] = [
-    ...SOURCES.map((source) =>
-        makeRecipe("상급 아비도스", source, {
-            outputItem: "상급 아비도스 융화 재료",
-            outputCount: 10,
-            activity: 360,
-            baseCraftGold: 520,
-            common: 112,
-            uncommon: 59,
-            special: 43,
-            specialKind: "abydos",
-        })
-    ),
-    ...SOURCES.map((source) =>
-        makeRecipe("아비도스", source, {
-            outputItem: "아비도스 융화 재료",
-            outputCount: 10,
-            activity: 288,
-            baseCraftGold: 400,
-            common: 86,
-            uncommon: 45,
-            special: 33,
-            specialKind: "abydos",
-        })
-    ),
-    ...SOURCES.map((source) =>
-        makeRecipe("최상급 오레하", source, {
-            outputItem: "최상급 오레하 융화 재료",
-            outputCount: 15,
-            activity: 360,
-            baseCraftGold: 300,
-            common: 142,
-            uncommon: 69,
-            special: 52,
-            specialKind: "oreha",
-        })
-    ),
-];
-
-const GROUPS = ["전체", "상급 아비도스", "아비도스", "최상급 오레하"] as const;
+const GROUPS = ["전체", ...new Set(RECIPES.map((recipe) => recipe.group))];
 
 const DEFAULT_SETTINGS: Settings = {
     saleFeeRate: "5",
@@ -138,7 +44,7 @@ const formatRate = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(1
 function normalizePriceMap(value: unknown): PriceMap {
     const source = value as Record<string, string | number> | null;
     return Object.fromEntries(
-        Array.from(new Set(RECIPES.flatMap((recipe) => [recipe.outputItem, ...recipe.materials.map((material) => material.name)]))).map((itemName) => {
+        CRAFT_MARKET_ITEMS.map(({ name: itemName }) => {
             const raw = source?.[itemName];
             const price = typeof raw === "number" ? raw : parseGold(String(raw ?? ""));
             return [itemName, price > 0 ? String(Number(price.toFixed(2))) : ""];

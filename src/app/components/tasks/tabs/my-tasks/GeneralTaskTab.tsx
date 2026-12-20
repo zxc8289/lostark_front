@@ -8,41 +8,22 @@ import { Check, RefreshCcw, Settings, X } from "lucide-react";
 import GeneralTaskTable from "../../GeneralTaskTable";
 import {
     calculateAllGeneralTasks,
+    clampRestGauge,
+    generalTaskPolicy,
+    getDefaultTaskStatus,
+    isRestGaugeTask,
+    REST_COST_PER_RUN,
     GeneralTasksData,
     LocalGeneralStorage,
 } from "@/app/lib/tasks/general-task-utils";
 
 const LOCAL_STORAGE_KEY = "loa_general_tasks";
 
-const REST_GAUGE_TASKS = ["혼돈의 균열", "가디언 토벌"];
 const REST_GAUGE_OPTIONS = [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200];
-
-const REST_COST_PER_RUN = 40;
-const MIN_REST_GAUGE = 0;
-const MAX_REST_GAUGE = 200;
 
 type RestGaugeEditorTarget = {
     charName: string;
     taskName: string;
-};
-
-const isRestGaugeTask = (taskName: string) =>
-    REST_GAUGE_TASKS.includes(taskName);
-
-const clampRestGauge = (value: number) =>
-    Math.max(MIN_REST_GAUGE, Math.min(MAX_REST_GAUGE, value));
-
-const getDefaultTaskStatus = (taskName: string) => {
-    const isWeekly = ["낙원의 문", "할의 모래시계"].includes(taskName);
-    const defaultMax = taskName === "에포나 의뢰" ? 3 : 1;
-
-    return {
-        completedRuns: 0,
-        maxRuns: defaultMax,
-        restGauge: 0,
-        usedRestGauge: 0,
-        period: isWeekly ? "WEEKLY" as const : "DAILY" as const,
-    };
 };
 
 const normalizeLastUpdated = (value: unknown): number => {
@@ -91,12 +72,7 @@ export default function GeneralTaskTab() {
 
     const { ws, sendMessage } = useGlobalWebSocket() || {};
 
-    const [taskColumns, setTaskColumns] = useState([
-        "혼돈의 균열",
-        "가디언 토벌",
-        "낙원의 문",
-        "할의 모래시계",
-    ]);
+    const [taskColumns, setTaskColumns] = useState(() => [...generalTaskPolicy.columns]);
 
     const [tasksByChar, setTasksByChar] = useState<GeneralTasksData>({});
     const [isLoaded, setIsLoaded] = useState(false);

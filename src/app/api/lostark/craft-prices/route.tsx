@@ -1,4 +1,5 @@
 import { NextResponse } from "next/server";
+import { CRAFT_MARKET_ITEMS } from "@/app/lib/calculators/craft-recipes";
 
 export const revalidate = 600;
 
@@ -14,36 +15,6 @@ type CraftPricePayload = {
 
 const CACHE_TTL_MS = 10 * 60 * 1000;
 const STALE_TTL_MS = 30 * 60 * 1000;
-
-const TARGET_ITEMS = [
-    { name: "최상급 오레하 융화 재료", categoryCode: 50000 },
-    { name: "아비도스 융화 재료", categoryCode: 50000 },
-    { name: "상급 아비도스 융화 재료", categoryCode: 50000 },
-    { name: "목재", categoryCode: 90000 },
-    { name: "부드러운 목재", categoryCode: 90000 },
-    { name: "튼튼한 목재", categoryCode: 90000 },
-    { name: "아비도스 목재", categoryCode: 90000 },
-    { name: "고대 유물", categoryCode: 90000 },
-    { name: "희귀한 유물", categoryCode: 90000 },
-    { name: "오레하 유물", categoryCode: 90000 },
-    { name: "아비도스 유물", categoryCode: 90000 },
-    { name: "철광석", categoryCode: 90000 },
-    { name: "묵직한 철광석", categoryCode: 90000 },
-    { name: "단단한 철광석", categoryCode: 90000 },
-    { name: "아비도스 철광석", categoryCode: 90000 },
-    { name: "들꽃", categoryCode: 90000 },
-    { name: "수줍은 들꽃", categoryCode: 90000 },
-    { name: "화사한 들꽃", categoryCode: 90000 },
-    { name: "아비도스 들꽃", categoryCode: 90000 },
-    { name: "생선", categoryCode: 90000 },
-    { name: "붉은 살 생선", categoryCode: 90000 },
-    { name: "오레하 태양 잉어", categoryCode: 90000 },
-    { name: "아비도스 태양 잉어", categoryCode: 90000 },
-    { name: "두툼한 생고기", categoryCode: 90000 },
-    { name: "다듬은 생고기", categoryCode: 90000 },
-    { name: "오레하 두툼한 생고기", categoryCode: 90000 },
-    { name: "아비도스 두툼한 생고기", categoryCode: 90000 },
-];
 
 let cachedPayload: CraftPricePayload | null = null;
 let cacheExpiresAt = 0;
@@ -109,7 +80,7 @@ async function fetchMarketPrice(tokens: string[], itemName: string, categoryCode
 
 async function refreshCraftPrices(tokens: string[]) {
     const results = await Promise.all(
-        TARGET_ITEMS.map(async (item) => ({
+        CRAFT_MARKET_ITEMS.map(async (item) => ({
             itemName: item.name,
             price: await fetchMarketPrice(tokens, item.name, item.categoryCode),
         }))

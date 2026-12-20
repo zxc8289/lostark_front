@@ -1,5 +1,7 @@
 "use client";
 
+import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
+
 import Link from "next/link";
 import { summarizeRewardValue } from "@/app/lib/calculators/reward-value";
 import RaidDataStatus from "@/app/components/RaidDataStatus";
@@ -74,9 +76,9 @@ const DIFF_STYLE: Record<
     },
 };
 
-const CATEGORIES = Array.from(
-    new Set(Object.values(raidInformation).map((r) => r.kind))
-);
+const BONUS_RAIDS = Object.keys(raidInformation).filter((raidName) => isRaidBonusAvailable(raidName));
+const CATEGORIES = Array.from(new Set(BONUS_RAIDS.map((raidName) => raidInformation[raidName].kind)));
+const INITIAL_RAID = BONUS_RAIDS.includes("1막-에기르") ? "1막-에기르" : (BONUS_RAIDS[0] ?? "");
 
 type ConvTier = "NONE" | "T4_LOWER" | "T4_UPPER";
 
@@ -144,8 +146,8 @@ const parseRewards = (rewardStr: string) => {
 };
 
 export default function MoreRewardCalculatorPage() {
-    const [category, setCategory] = useState<RaidKind>("카제로스");
-    const [raid, setRaid] = useState<string>("1막-에기르");
+    const [category, setCategory] = useState<RaidKind>(raidInformation[INITIAL_RAID]?.kind ?? "카제로스");
+    const [raid, setRaid] = useState<string>(INITIAL_RAID);
     const [diff, setDiff] = useState<DifficultyKey>("노말");
 
     const [marketPrices, setMarketPrices] = useState<Record<string, number>>({});
@@ -160,7 +162,7 @@ export default function MoreRewardCalculatorPage() {
 
     const availableRaids = useMemo(
         () =>
-            Object.keys(raidInformation).filter(
+            BONUS_RAIDS.filter(
                 (k) => raidInformation[k].kind === category
             ),
         [category]
@@ -179,7 +181,7 @@ export default function MoreRewardCalculatorPage() {
     const handleCategoryChange = (cat: RaidKind) => {
         setCategory(cat);
 
-        const firstRaid = Object.keys(raidInformation).find(
+        const firstRaid = BONUS_RAIDS.find(
             (k) => raidInformation[k].kind === cat
         );
 

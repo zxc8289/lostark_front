@@ -19,7 +19,7 @@ import type { PartyMemberTasks } from "@/app/party-tasks/[partyId]/page";
 import { raidInformation } from "@/server/data/raids";
 import {
     getGateDifficulty, getRaidGateIndices, getSelectedRaidGates, getSelectionLabel,
-    getSelectionLevel, getSelectionSignature, hasMatchingGateDifficulties,
+    getSelectionEntryRequirements, getSelectionSignature, hasMatchingGateDifficulties, meetsRaidEntryRequirements,
     type GateDifficulties, type RaidDifficultySelection,
 } from "@/app/lib/tasks/raid-gates";
 import {
@@ -978,7 +978,7 @@ export default function RaidPlannerTab({
     const waitlistCharacters = useMemo(() => {
         if (!activeGroup) return [];
 
-        const reqLevel = getSelectionLevel(activeGroup.raidName, groupSelection(activeGroup));
+        const entryRequirements = getSelectionEntryRequirements(activeGroup.raidName, groupSelection(activeGroup));
 
         const assignedUniqueIdsForThisRaid = new Set([
             ...syncedGroups.filter(g => g.raidName === activeGroup.raidName).flatMap(g => g.slots.map(s => s?.uniqueId)),
@@ -988,7 +988,7 @@ export default function RaidPlannerTab({
         const ownersInActiveGroup = new Set(activeGroup.slots.map(s => s?.ownerId).filter(Boolean));
 
         return baseCharacters.filter(char => {
-            if ((char.itemLevelNum || 0) < reqLevel) return false;
+            if (!meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) return false;
             if (assignedUniqueIdsForThisRaid.has(char.uniqueId)) return false;
             if (ownersInActiveGroup.has(char.ownerId)) return false;
 
@@ -1110,7 +1110,7 @@ export default function RaidPlannerTab({
             const targetGroup = newGroups[targetGroupIndex];
             const allGates = groupGates(targetGroup).map(g => g.index);
 
-            const reqLevel = getSelectionLevel(targetGroup.raidName, groupSelection(targetGroup));
+            const entryRequirements = getSelectionEntryRequirements(targetGroup.raidName, groupSelection(targetGroup));
 
             const assignedUniqueIds = new Set([
                 ...newGroups.filter(g => g.raidName === targetGroup.raidName).flatMap(g => g.slots).filter(Boolean).map(c => c.uniqueId),
@@ -1122,7 +1122,7 @@ export default function RaidPlannerTab({
 
 
             let candidates = baseCharacters.filter((c: any) => {
-                if ((c.itemLevelNum || 0) < reqLevel) return false;
+                if (!meetsRaidEntryRequirements(entryRequirements, c.itemLevelNum || 0, c.combatPower)) return false;
                 if (assignedUniqueIds.has(c.uniqueId)) return false;
                 if (ownersInThisGroup.has(c.ownerId)) return false;
                 if (namesInThisGroup.has(c.name)) return false;
@@ -1315,8 +1315,8 @@ export default function RaidPlannerTab({
                         const isFullyCompleted = allGates.length > 0 && allGates.every((g: number) => currentGates.includes(g));
 
                         if (!isFullyCompleted && !assigned.has(`${char.uniqueId}::${raidName}`)) {
-                            const reqLevel = getSelectionLevel(raidName, pref);
-                            if ((char.itemLevelNum || 0) >= reqLevel) {
+                            const entryRequirements = getSelectionEntryRequirements(raidName, pref);
+                            if (meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) {
                                 neededAssignments.push({ char, raidName, difficulty: pref.difficulty, gateDifficulties: pref.gateDifficulties, signature: getSelectionSignature(raidName, pref) });
                             }
                         }
@@ -1715,9 +1715,9 @@ export default function RaidPlannerTab({
                 sourceGroup = groups.find(g => g.id === sourceGroupId);
             }
 
-            const reqLevel = getSelectionLevel(targetGroup.raidName, groupSelection(targetGroup));
-            if ((char.itemLevelNum || 0) < reqLevel) {
-                alert("레벨이 부족하여 배치할 수 없습니다.");
+            const entryRequirements = getSelectionEntryRequirements(targetGroup.raidName, groupSelection(targetGroup));
+            if (!meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) {
+                alert("레이드 입장 조건을 충족하지 않아 배치할 수 없습니다.");
                 return;
             }
 
@@ -1745,9 +1745,9 @@ export default function RaidPlannerTab({
             }
 
             if (sourceGroup && existingChar && sourceGroup.id !== targetGroup.id) {
-                const sourceReqLevel = getSelectionLevel(sourceGroup.raidName, groupSelection(sourceGroup));
-                if ((existingChar.itemLevelNum || 0) < sourceReqLevel) {
-                    alert("자리를 교체할 캐릭터의 레벨이 출발지 그룹의 요구 레벨보다 낮아 바꿀 수 없습니다.");
+                const sourceRequirements = getSelectionEntryRequirements(sourceGroup.raidName, groupSelection(sourceGroup));
+                if (!meetsRaidEntryRequirements(sourceRequirements, existingChar.itemLevelNum || 0, existingChar.combatPower)) {
+                    alert("교체할 캐릭터가 출발지 그룹의 입장 조건을 충족하지 않습니다.");
                     return;
                 }
 
@@ -1800,9 +1800,13 @@ export default function RaidPlannerTab({
     };
 
     const guestTargetGroup = guestTargetSlot ? groups.find(g => g.id === guestTargetSlot.groupId) : null;
-    const guestReqLevel = guestTargetGroup
-        ? getSelectionLevel(guestTargetGroup.raidName, groupSelection(guestTargetGroup))
-        : 0;
+    const guestRequirements = guestTargetGroup
+        ? getSelectionEntryRequirements(guestTargetGroup.raidName, groupSelection(guestTargetGroup))
+        : { level: 0 };
+    const guestEntryLabel = [
+        guestRequirements.level > 0 && `Lv. ${guestRequirements.level}`,
+        guestRequirements.entryCombatPower && `전투력 ${guestRequirements.entryCombatPower.toLocaleString()}`,
+    ].filter(Boolean).join(" / ");
 
     if (isLoading) {
         return (
@@ -2435,7 +2439,7 @@ export default function RaidPlannerTab({
                             용병 캐릭터를 추가하세요
                         </h3>
                         <p className="text-xs sm:text-sm text-gray-400 mb-6 leading-relaxed relative z-10 break-keep">
-                            {guestTargetGroup?.raidName} {getDisplayDifficulty(guestTargetGroup?.raidName || "", guestTargetGroup?.difficulty || "")} (입장 레벨: {guestReqLevel})<br />
+                            {guestTargetGroup?.raidName} {getDisplayDifficulty(guestTargetGroup?.raidName || "", guestTargetGroup?.difficulty || "")} {guestEntryLabel && ` (${guestEntryLabel})`}<br />
                             {isTemporaryMode ? "자율편성 그룹" : "레이드 그룹"}에 합류할 용병의 닉네임을 검색하세요.
                         </p>
 
@@ -2481,12 +2485,12 @@ export default function RaidPlannerTab({
                             <div className="mt-5 flex flex-col gap-2 max-h-[220px] overflow-y-auto custom-scrollbar pr-1 relative z-10 text-left animate-in slide-in-from-bottom-2 fade-in">
                                 <div className="text-xs font-bold text-gray-500 mb-1 px-1">추가할 캐릭터를 선택하세요</div>
                                 {(() => {
-                                    const filteredChars = guestSearchResult.roster.filter(char => char.itemLevelNum >= guestReqLevel);
+                                    const filteredChars = guestSearchResult.roster.filter(char => meetsRaidEntryRequirements(guestRequirements, char.itemLevelNum, char.combatPower));
 
                                     if (filteredChars.length === 0) {
                                         return (
                                             <div className="text-center text-xs text-gray-400 py-6 bg-black/20 rounded-xl border border-[var(--overlay-ink)]/5">
-                                                입장 레벨(Lv.{guestReqLevel})을 만족하는 캐릭터가 없습니다.
+                                                입장 조건을 만족하는 캐릭터가 없습니다.
                                             </div>
                                         );
                                     }

@@ -1,6 +1,8 @@
     // src/app/party-tasks/demo/page.tsx
     "use client";
 
+import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+
     import {
         useEffect,
         useState,
@@ -389,7 +391,7 @@
         prefsByChar: Record<string, CharacterTaskPrefs>,
         options?: {
             onlyRemain?: boolean;
-            isGoldEarn?: boolean;
+            goldMode?: RaidGoldMode;
             assignedRaids?: Set<string>;
             assignedGroupsByChar?: PartyRaidAssignments;
             ownerId?: string;
@@ -398,6 +400,7 @@
     ): TaskItem[] {
         const prefs = prefsByChar[c.name];
         if (!prefs) return [];
+        const selectedGoldRaids = getSelectedGoldRaids(prefs, true);
 
         const baseRaidNames = prefs.order?.filter((r) => prefs.raids[r] && raidInformation[r])
             ?? Object.keys(prefs.raids).filter((r) => !!raidInformation[r]);
@@ -425,22 +428,11 @@
                 }
             }
 
-            const totalGold = (p.gates ?? []).reduce((sum, gi) => {
-                const g = gatesDef.find((x) => x.index === gi);
-                if (!g) return sum;
-
-                const isGoldEarn = options?.isGoldEarn ?? false;
-                const canEarnGold = isGoldEarn && p.isGold !== false;
-                const baseGold = canEarnGold ? (g.gold ?? 0) : 0;
-                const boundGold = canEarnGold ? ((g as any).boundGold ?? 0) : 0;
-                let cost = p.isBonus ? (g.bonusCost ?? 0) : 0;
-
-                const netBoundGold = Math.max(0, boundGold - cost);
-                cost = Math.max(0, cost - boundGold);
-                const netGold = Math.max(0, baseGold - cost);
-
-                return sum + netGold + netBoundGold;
-            }, 0);
+            const totalGold = selectedGoldRaids.has(raidName) ? gatesDef.reduce((sum, gate) => {
+                if (!p.gates?.includes(gate.index)) return sum;
+                const income = getNetGateGold(raidName, gate, options?.goldMode ?? "none", !!p.isBonus);
+                return sum + income.gold + income.boundGold;
+            }, 0) : 0;
             const isAssigned = options?.assignedRaids?.has(`${options.ownerId}-${c.name}::${raidName}`);
 
             const right = (
@@ -489,7 +481,7 @@
                 effectiveGold![c.name] = index < 6;
             });
         }
-        return computeRaidSummaryForRoster(visibleRoster, migratedPrefs, effectiveGold);
+        return computeRaidSummaryForRoster(visibleRoster, migratedPrefs, effectiveGold, member.summary?.roster);
     }
 
     /* ─────────────────────────────
@@ -1571,7 +1563,7 @@
                                         const toggleWrapper = withEditAuth((rName: string, gate: number, curG: number[], allG: number[]) => onToggleGate(c.name, rName, gate, curG, allG));
                                         const tasksAll = buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: false,
-                                            isGoldEarn: effectiveGold[c.name] ?? false,
+                                            goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,
@@ -1579,7 +1571,7 @@
                                         });
                                         const tasksShown = onlyRemain ? buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: true,
-                                            isGoldEarn: effectiveGold[c.name] ?? false,
+                                            goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,

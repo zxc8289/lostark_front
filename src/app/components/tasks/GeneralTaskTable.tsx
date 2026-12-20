@@ -30,7 +30,7 @@ import {
 import { CSS } from "@dnd-kit/utilities";
 import CharacterInfoCell from "./CharacterInfoCell";
 // 🔥 유틸 함수 임포트
-import { GeneralTaskStatus, GeneralTasksData } from "@/app/lib/tasks/general-task-utils";
+import { getTaskDisplayStatus, type GeneralTaskStatus, type GeneralTasksData } from "@/app/lib/tasks/general-task-utils";
 import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs"; // 🔥 타입 추가
 
 type Props = {
@@ -127,27 +127,8 @@ function SortableCharacterRow({
             {visibleTaskColumns.map((taskName) => {
                 if (taskName.startsWith("__empty_")) return <td key={taskName} className={TASK_COL_CLASS} />;
 
-                const isSingleCheckTask = ["낙원의 문", "할의 모래시계"].includes(taskName);
-
-                let defaultMax = 1;
-                if (taskName === "에포나 의뢰") defaultMax = 3;
-                const rawStatus = tasks?.[taskName] || {
-                    completedRuns: 0,
-                    maxRuns: defaultMax,
-                    restGauge: 0,
-                    period: ["낙원의 문", "할의 모래시계"].includes(taskName) ? "WEEKLY" : "DAILY",
-                };
-
-                const status = {
-                    ...rawStatus,
-                    maxRuns: isSingleCheckTask ? 1 : rawStatus.maxRuns,
-                    completedRuns: isSingleCheckTask
-                        ? rawStatus.completedRuns > 0
-                            ? 1
-                            : 0
-                        : rawStatus.completedRuns,
-                };
-                const hasRestGauge = ["혼돈의 균열", "카오스 던전", "가디언 토벌"].includes(taskName);
+                const status = getTaskDisplayStatus(taskName, tasks?.[taskName]);
+                const hasRestGauge = status.hasRestGauge;
 
                 return (
                     <td
