@@ -1,5 +1,6 @@
 // src/app/party-tasks/[partyId]/page.tsx
 "use client";
+import { checkedTask } from "@/app/lib/tasks/planner";
 import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
 
 import RaidPriority from "@/app/components/tasks/RaidPriority";
@@ -1521,35 +1522,12 @@ export default function PartyDetailPage() {
             const newPrefsByChar = { ...member.prefsByChar };
 
             memberTargets.forEach(t => {
-                const oldCharPref = newPrefsByChar[t.charName] || { raids: {} };
-                const oldRaidPref = oldCharPref.raids[raidName] || {
-                    enabled: true,
-                    difficulty: difficulty as any,
-                    gates: []
-                };
-
-                let nextGates = [...(oldRaidPref.gates || [])];
-                if (targetState) {
-                    // 체크 시: 해당 관문 포함 이전 관문 모두 추가
-                    const toAdd = allGates.filter(g => g <= gate);
-                    nextGates = Array.from(new Set([...nextGates, ...toAdd]));
-                } else {
-                    // 해제 시: 해당 관문 포함 이후 관문 모두 제거
-                    nextGates = nextGates.filter(g => g < gate);
-                }
-
+                const oldCharPref = newPrefsByChar[t.charName];
+                const previous = oldCharPref?.raids?.[raidName];
+                const next = checkedTask({ raidName, difficulty, gateDifficulties }, previous, gate, targetState);
+                if (!next || next === previous) return;
                 newPrefsByChar[t.charName] = {
-                    ...oldCharPref,
-                    raids: {
-                        ...oldCharPref.raids,
-                        [raidName]: {
-                            ...oldRaidPref,
-                            enabled: true,
-                            difficulty: difficulty as any, // 타입 오류 방지
-                            gateDifficulties: gateDifficulties ?? {},
-                            gates: nextGates
-                        }
-                    }
+                    ...oldCharPref, raids: { ...oldCharPref.raids, [raidName]: next },
                 };
             });
 

@@ -327,17 +327,17 @@ export default function GemCalculatorPage() {
                         <section className="grid gap-4 lg:grid-cols-3">
                             <ResultCard
                                 label="바로 구매"
-                                value={result.targetPrice > 0 ? `${formatGold(result.targetPrice)} G` : "—"}
+                                value={result.targetPrice > 0 ? `${formatGold(result.targetPrice)} G` : "0 G"}
                                 subText={`${result.target} 단가`}
                             />
                             <ResultCard
                                 label="1회 합성 비용"
-                                value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "—"}
+                                value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "0 G"}
                                 subText={`${result.ingredient} ${result.quantity}개 기준`}
                             />
                             <ResultCard
                                 label="차액"
-                                value={result.canCalculate ? `${result.diff > 0 ? "+" : result.diff < 0 ? "−" : ""}${formatGold(Math.abs(result.diff))} G` : "—"}
+                                value={result.canCalculate ? `${result.diff > 0 ? "+" : result.diff < 0 ? "−" : ""}${formatGold(Math.abs(result.diff))} G` : "0 G"}
                                 subText={recommendationLabel}
                             />
                         </section>
@@ -352,9 +352,9 @@ export default function GemCalculatorPage() {
                                 </div>
                                 <div className="space-y-3">
                                     <DetailRow label="사용할 하위 보석" value={result.ingredient} />
-                                    <DetailRow label="하위 보석 단가" value={result.lowerUnitPrice > 0 ? `${formatGold(result.lowerUnitPrice)} G` : "—"} />
+                                    <DetailRow label="하위 보석 단가" value={result.lowerUnitPrice > 0 ? `${formatGold(result.lowerUnitPrice)} G` : "0 G"} />
                                     <DetailRow label="필요 수량" value={`${result.quantity}개`} />
-                                    <DetailRow label="1회 합성 비용" value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "—"} />
+                                    <DetailRow label="1회 합성 비용" value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "0 G"} />
                                 </div>
                             </div>
 

@@ -1,5 +1,7 @@
 "use client";
 
+import { canEnter, getRaidMaxMembers, groupWarning, isAssigned, matchesTask, parseCP, pendingTask, plannerStats, reassignSlots, validPartySelection, validatePlanner, type Selection } from "@/app/lib/tasks/planner";
+import { buildParties, fillGroup, isSupporter as isSupporterChar, SYNERGY_MAP } from "@/app/lib/tasks/planner-auto";
 import { difficultyTone, gateStyles, masterStyle } from "@/app/lib/tasks/raid-display";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Plus, Users, Swords, X, AlertTriangle, Check, ChevronLeft, ChevronRight, Edit2, Loader2, Filter, ChevronUp, ChevronDown, Search, ArrowUpDown, Calendar, Pin, Zap, Wand2, Settings } from "lucide-react";
@@ -20,7 +22,7 @@ import type { PartyMemberTasks } from "@/app/party-tasks/[partyId]/page";
 import { raidInformation, raidDifficultyLabel as getDisplayDifficulty, isPartyDifficulty, type DifficultyKey } from "@/server/data/raids";
 import {
     getGateDifficulty, getRaidGateIndices, getSelectedRaidGates, getSelectionLabel,
-    normalizeRaidGroups, getSelectionEntryRequirements, getSelectionSignature, hasMatchingGateDifficulties, meetsRaidEntryRequirements,
+    normalizeRaidGroups, getSelectionEntryRequirements, getSelectionSignature, meetsRaidEntryRequirements,
     type GateDifficulties, type RaidDifficultySelection,
 } from "@/app/lib/tasks/raid-gates";
 import {
@@ -78,10 +80,6 @@ function groupGates(group: RaidGroup) {
     return getSelectedRaidGates(group.raidName, groupSelection(group));
 }
 
-function matchesGroup(group: RaidGroup, pref: (RaidDifficultySelection & { enabled?: boolean }) | null | undefined): boolean {
-    return !!pref?.enabled && hasMatchingGateDifficulties(group.raidName, groupSelection(group), pref);
-}
-
 function signatureDifficulties(signature: string): DifficultyKey[] {
     return signature.split("|").map(part => part.split(":")[1] as DifficultyKey).filter(Boolean);
 }
@@ -132,88 +130,6 @@ const difficultyColors: Record<string, { badge: string; active: string; shadow: 
     }
 };
 
-const POSITIONAL_TYPES: Record<string, "BACK_HEAD" | "HIT_MASTER" | "QUASI"> = {
-    "디스트로이어(분노의 망치)": "BACK_HEAD", "디스트로이어(중력 수련)": "BACK_HEAD", "슬레이어(포식자)": "BACK_HEAD", "슬레이어(처단자)": "BACK_HEAD",
-    "워로드(고독한 기사)": "BACK_HEAD", "홀리나이트(심판자)": "BACK_HEAD", "배틀마스터(초심)": "BACK_HEAD", "브레이커(수라의 길)": "BACK_HEAD",
-    "스트라이커(오의난무)": "BACK_HEAD", "스트라이커(일격필살)": "BACK_HEAD", "인파이터(극의: 체술)": "BACK_HEAD", "인파이터(충격 단련)": "BACK_HEAD",
-    "창술사(절정)": "BACK_HEAD", "창술사(절제)": "BACK_HEAD", "데빌헌터(전술 탄환)": "BACK_HEAD", "리퍼(갈증)": "BACK_HEAD",
-    "리퍼(달의 소리)": "BACK_HEAD", "블레이드(잔재된 기운)": "BACK_HEAD", "블레이드(버스트)": "BACK_HEAD", "가디언나이트(드레드 로어)": "BACK_HEAD",
-
-    "버서커(광기)": "QUASI", "버서커(광전사의 비기)": "QUASI", "워로드(전투 태세)": "QUASI", "배틀마스터(오의 강화)": "QUASI",
-    "데빌헌터(핸드거너)": "QUASI", "데모닉(완벽한 억제)": "QUASI",
-
-    "발키리(빛의 기사)": "HIT_MASTER", "기공사(세맥타통)": "HIT_MASTER", "기공사(연천지체)": "HIT_MASTER", "브레이커(권왕파천무)": "HIT_MASTER",
-    "건슬링어(사냥의 시간)": "HIT_MASTER", "건슬링어(피스메이커)": "HIT_MASTER", "블래스터(포격 강화)": "HIT_MASTER", "블래스터(화력 강화)": "HIT_MASTER",
-    "스카우터(진화의 유산)": "HIT_MASTER", "스카우터(아르데타인의 기술)": "HIT_MASTER", "호크아이(두 번째 동료)": "HIT_MASTER", "호크아이(죽음의 습격)": "HIT_MASTER",
-    "바드(진실된 용맹)": "HIT_MASTER", "서머너(상급 소환사)": "HIT_MASTER", "서머너(넘치는 교감)": "HIT_MASTER", "소서리스(점화)": "HIT_MASTER",
-    "소서리스(환류)": "HIT_MASTER", "아르카나(황제의 칙령)": "HIT_MASTER", "아르카나(황후의 은총)": "HIT_MASTER", "데모닉(멈출 수 없는 충동)": "HIT_MASTER",
-    "소울이터(그믐의 경계)": "HIT_MASTER", "소울이터(만월의 집행자)": "HIT_MASTER", "기상술사(질풍노도)": "HIT_MASTER", "기상술사(이슬비)": "HIT_MASTER",
-    "도화가(회귀)": "HIT_MASTER", "환수사(환수 각성)": "HIT_MASTER", "환수사(야성)": "HIT_MASTER", "가디언나이트(업화의 계승자)": "HIT_MASTER",
-};
-
-const SYNERGY_MAP: Record<string, string[]> = {
-    "디스트로이어": ["방깎", "무력화"],
-    "버서커": ["피증"],
-    "워로드(고독한 기사)": ["백헤드 피증", "받피감", "공깎"],
-    "워로드(전투 태세)": ["방깎", "백헤드 피증", "받피감", "공깎"],
-    "홀리나이트(심판자)": ["치피증"],
-    "슬레이어": ["피증"],
-    "발키리(빛의 기사)": ["치피증"],
-    "기공사": ["공증", "받피감", "공깎"],
-    "배틀마스터": ["치적", "공이속"],
-    "인파이터": ["피증", "무력화"],
-    "창술사": ["치피증"],
-    "브레이커": ["피증"],
-    "스트라이커": ["치적", "공속"],
-    "데빌헌터": ["치적"],
-    "블래스터": ["방깎", "무력화"],
-    "스카우터": ["공증"],
-    "호크아이(두 번째 동료)": ["피증", "이속", "공깎"],
-    "호크아이(죽음의 습격)": ["피증", "공깎"],
-    "건슬링어": ["치적"],
-    "바드(진실된 용맹)": ["방깎", "공속", "공깎", "마회", "뎀감"],
-    "서머너": ["방깎", "마회"],
-    "소서리스": ["피증"],
-    "아르카나": ["치적"],
-    "데모닉": ["피증"],
-    "리퍼": ["방깎"],
-    "블레이드": ["백헤드 피증", "공이속", "공깎"],
-    "소울이터": ["피증"],
-    "기상술사(이슬비)": ["치적", "공깎"],
-    "기상술사(질풍노도)": ["치적", "공이속"],
-    "도화가(회귀)": ["방깎", "받피감", "공속", "마회"],
-    "환수사": ["방깎"],
-    "가디언나이트": ["피증"]
-};
-
-// 12/23 변경 비율을 편성 점수에 반영한다. 실제 피해량 계산과는 별개다.
-const POSITIONAL_SYNERGY_RATIO = 2 / 5;
-const CRIT_SYNERGY_RATIO = 9 / 10;
-
-function getCharSynergies(className: string, engraving: string, tracerSynergy: string): string[] {
-    if (className === "트레이서") return tracerSynergy ? [tracerSynergy] : [];
-    const specificKey = `${className}(${engraving})`;
-    if (SYNERGY_MAP[specificKey]) return SYNERGY_MAP[specificKey];
-    if (SYNERGY_MAP[className]) return SYNERGY_MAP[className];
-    return [];
-}
-
-function getCharPositionalType(className: string, engraving: string) {
-    const key = `${className}(${engraving})`;
-    return POSITIONAL_TYPES[key] || "HIT_MASTER";
-}
-
-const SUPPORTER_ENGRAVINGS = ["절실한 구원", "축복의 오라", "만개", "해방자"];
-
-function isSupporterChar(className: string, engraving: string) {
-    return SUPPORTER_ENGRAVINGS.includes(engraving);
-}
-
-const parseCP = (cpStr: string | number | undefined): number => {
-    if (!cpStr) return 0;
-    return parseInt(cpStr.toString().replace(/,/g, ""), 10) || 0;
-};
-
 const getGroupAvgCP = (slots: any[]): number => {
     const members = slots.filter(Boolean);
     if (members.length === 0) return 0;
@@ -234,9 +150,21 @@ export default function RaidPlannerTab({
     realtimeUpdate,
 }: RaidPlannerTabProps) {
     const AUTO_SETUP_SORT_KEY = `raidPlanner_autoSort_${isTemporaryMode ? 'temp' : 'fixed'}`;
-    const AUTO_SETUP_RAIDS_KEY = `raidPlanner_autoRaids_${isTemporaryMode ? 'temp' : 'fixed'}`;
+    const AUTO_SETUP_RAIDS_KEY = `raidPlanner_autoRaids_${partyId}_${isTemporaryMode ? 'temp' : 'fixed'}`;
 
-    const [tracerSynergy, setTracerSynergy] = useState("");
+    const optionsKey = AUTO_SETUP_SORT_KEY + "_options";
+    const [flexible, setFlexible] = useState(() => {
+        try { return localStorage.getItem(optionsKey) !== "strict"; } catch { return true; }
+    });
+    const [tracerSynergy, setTracerSynergy] = useState(() => {
+        try { return localStorage.getItem(optionsKey + "_tracer") ?? ""; } catch { return ""; }
+    });
+    useEffect(() => {
+        try {
+            localStorage.setItem(optionsKey, flexible ? "flexible" : "strict");
+            localStorage.setItem(optionsKey + "_tracer", tracerSynergy);
+        } catch {}
+    }, [flexible, tracerSynergy, optionsKey]);
     const [autoSetupSortType, setAutoSetupSortType] = useState<"synergy" | "cp">(() => {
         if (typeof window === "undefined") return "synergy";
         try { return (localStorage.getItem(AUTO_SETUP_SORT_KEY) as "synergy" | "cp") || "synergy"; } catch { return "synergy"; }
@@ -250,7 +178,7 @@ export default function RaidPlannerTab({
         } catch { return []; }
     });
 
-    const AUTO_SETUP_USERS_KEY = `raidPlanner_autoUsers_${isTemporaryMode ? 'temp' : 'fixed'}`;
+    const AUTO_SETUP_USERS_KEY = `raidPlanner_autoUsers_${partyId}_${isTemporaryMode ? 'temp' : 'fixed'}`;
     const [autoSetupUsers, setAutoSetupUsers] = useState<string[]>(() => {
         if (typeof window === "undefined") return [];
         try { return JSON.parse(localStorage.getItem(AUTO_SETUP_USERS_KEY) || "[]"); } catch { return []; }
@@ -260,7 +188,7 @@ export default function RaidPlannerTab({
         if (typeof window === "undefined") return 4; // 기본 4명
         try {
             const saved = localStorage.getItem(`raidPlanner_autoMinMembers_${isTemporaryMode ? 'temp' : 'fixed'}`);
-            return saved ? Number(saved) : 4;
+            return saved ? Math.min(8, Math.max(1, Math.floor(Number(saved)) || 4)) : 4;
         } catch {
             return 4;
         }
@@ -357,6 +285,8 @@ export default function RaidPlannerTab({
             itemLevelNum: char.itemLevelNum,
             combatPower: char.combatPower,
             jobEngraving: char.jobEngraving,
+            styleName: char.styleName,
+            synergy: char.synergy,
             isGuest: char.isGuest,
             isSlotPinned: char.isSlotPinned || false,
         } : null)
@@ -444,15 +374,6 @@ export default function RaidPlannerTab({
     }, [partyId, apiEndpoint, otherApiEndpoint, disablePersistence, initialGroups, initialOtherGroups]);
 
     useEffect(() => {
-        if (selectedRaidName && raidInformation[selectedRaidName]) {
-            const availableDiffs = Object.keys(raidInformation[selectedRaidName].difficulty).filter(d => isPartyDifficulty(selectedRaidName, d));
-            if (availableDiffs.length > 0 && !availableDiffs.includes(selectedDifficulty || "")) {
-                setSelectedDifficulty(availableDiffs[0]);
-            }
-        }
-    }, [selectedRaidName]);
-
-    useEffect(() => {
         if (!isTemporaryMode) return;
         const interval = setInterval(() => setNow(Date.now()), 1000);
         return () => clearInterval(interval);
@@ -468,6 +389,32 @@ export default function RaidPlannerTab({
         );
     }, [realtimeUpdate?.updatedAt]);
 
+    const postGroups = useCallback(async (payload: RaidGroup[]) => {
+        if (disablePersistence || !partyId) return;
+        const res = await fetch(apiEndpoint, {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({ groups: payload }),
+        });
+        if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? "편성 저장에 실패했습니다.");
+    }, [apiEndpoint, disablePersistence, partyId]);
+
+    const applyGroupChange = async (next: RaidGroup[]) => {
+        setGroups(next);
+        if (isEditMode) {
+            broadcastPlannerGroups(next);
+            return;
+        }
+        try {
+            await postGroups(serializeGroupsForSync(next));
+            setOriginalGroups(next);
+            broadcastPlannerGroups(next);
+        } catch (error) {
+            setGroups(groups);
+            alert(error instanceof Error ? error.message : "편성 저장에 실패했습니다.");
+        }
+    };
+
     const toggleGroupPin = async (groupId: string) => {
         const nextGroups = groups.map(g => {
             if (g.id === groupId) {
@@ -476,24 +423,8 @@ export default function RaidPlannerTab({
             return g;
         });
 
-        setGroups(nextGroups);
-        setOriginalGroups(nextGroups);
-        broadcastPlannerGroups(nextGroups);
-
-        if (disablePersistence || !partyId) return;
-        try {
-            const payload = serializeGroupsForSync(nextGroups);
-
-            await fetch(apiEndpoint, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ groups: payload }),
-            });
-        } catch (error) {
-            console.error("Save Pin Error:", error);
-        }
+        await applyGroupChange(nextGroups);
     };
-
 
     const toggleCharPin = async (groupId: string, slotIndex: number) => {
         const nextGroups = groups.map(g => {
@@ -510,22 +441,7 @@ export default function RaidPlannerTab({
             return g;
         });
 
-        setGroups(nextGroups);
-        setOriginalGroups(nextGroups);
-        broadcastPlannerGroups(nextGroups);
-
-        if (disablePersistence || !partyId) return;
-        try {
-            const payload = serializeGroupsForSync(nextGroups);
-
-            await fetch(apiEndpoint, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ groups: payload }),
-            });
-        } catch (error) {
-            console.error("Save Char Pin Error:", error);
-        }
+        await applyGroupChange(nextGroups);
     };
 
     useEffect(() => {
@@ -538,6 +454,10 @@ export default function RaidPlannerTab({
                 return acc;
             }
 
+            if (!validPartySelection(group)) {
+                acc.push(group);
+                return acc;
+            }
             const allGates = groupGates(group).map(g => g.index);
             const members = group.slots.filter(s => s !== null && !s.isGuest);
 
@@ -546,7 +466,7 @@ export default function RaidPlannerTab({
                 isFullyCompleted = members.every(slotChar => {
                     const memberInfo = partyTasks.find(m => m.userId === slotChar!.ownerId);
                     const charPref = memberInfo?.prefsByChar?.[slotChar!.name]?.raids?.[group.raidName];
-                    const currentGates = matchesGroup(group, charPref) ? (charPref?.gates || []) : [];
+                    const currentGates = matchesTask(group, charPref) ? (charPref?.gates || []) : [];
                     return allGates.every(g => currentGates.includes(g));
                 });
             }
@@ -606,15 +526,9 @@ export default function RaidPlannerTab({
             setOriginalGroups(nextGroups);
             setActiveGroupId(current => current && nextGroups.some(group => group.id === current) ? current : null);
             broadcastPlannerGroups(nextGroups);
-            if (disablePersistence || !partyId) return;
-            const payload = serializeGroupsForSync(nextGroups);
-            fetch(apiEndpoint, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ groups: payload }),
-            }).catch(console.error);
+            postGroups(serializeGroupsForSync(nextGroups)).catch(console.error);
         }
-    }, [groups, partyTasks, isTemporaryMode, isLoading, isEditMode, apiEndpoint, now, disablePersistence, partyId, broadcastPlannerGroups, serializeGroupsForSync]);
+    }, [groups, partyTasks, isTemporaryMode, isLoading, isEditMode, now, broadcastPlannerGroups, serializeGroupsForSync, postGroups]);
 
     useEffect(() => {
         try { localStorage.setItem(AUTO_SETUP_SORT_KEY, autoSetupSortType); } catch { }
@@ -639,6 +553,7 @@ export default function RaidPlannerTab({
                 .filter(char => member.visibleByChar?.[char.name] !== false)
                 .map((char: any) => ({
                     ...char,
+                    ...plannerStats(char, member.prefsByChar?.[char.name]?.manualCombatPower),
                     className: char.className || "",
                     jobEngraving: char.jobEngraving || "",
                     ownerName: member.nickname || member.name || "알 수 없음",
@@ -677,7 +592,7 @@ export default function RaidPlannerTab({
             const prefs = memberInfo?.prefsByChar?.[char.name]?.raids;
             if (prefs) {
                 Object.entries(prefs).forEach(([raidName, pref]: [string, any]) => {
-                    if (pref.enabled && pref.difficulty && getSelectedRaidGates(raidName, pref).every(gate => isPartyDifficulty(raidName, gate.difficulty))) {
+                    if (pref.enabled && validPartySelection({ ...pref, raidName })) {
                         raidDiffs.set(`${raidName}::${getSelectionSignature(raidName, pref)}`, pref.difficulty);
                     }
                 });
@@ -748,10 +663,11 @@ export default function RaidPlannerTab({
 
             const sortedRoster = [...data.roster].sort((a, b) => b.itemLevelNum - a.itemLevelNum);
             const topCharName = sortedRoster.length > 0 ? sortedRoster[0].name : trimmed;
-            const guestOwnerId = `guest-${topCharName}`;
+            const guestOwnerId = baseCharacters.find(c => sortedRoster.some((g: {name: string}) => g.name === c.name))?.ownerId
+                ?? `guest-${topCharName}`;
 
             setGuestSearchResult({
-                roster: data.roster,
+                roster: data.roster.map((c: any) => ({ ...c, ...plannerStats(c) })),
                 ownerId: guestOwnerId,
                 ownerName: trimmed
             });
@@ -769,7 +685,10 @@ export default function RaidPlannerTab({
         const targetGroup = groups.find(g => g.id === guestTargetSlot.groupId);
 
         if (targetGroup) {
-            const hasSameOwner = targetGroup.slots.some(s => s && s.ownerId === ownerId);
+            if (!canEnter(targetGroup, char)) return alert("입장 조건을 충족하지 않습니다.");
+            if (isAssigned(assignments, targetGroup.raidName, char.name)) return alert("이미 편성된 캐릭터입니다.");
+            const hasSameOwner = targetGroup.slots.some(s => s && (s.ownerId === ownerId ||
+                guestSearchResult.roster.some(c => c.name === s.name)));
             if (hasSameOwner) {
                 alert("해당 레이드 그룹에 이미 동일한 원정대의 캐릭터가 존재합니다.");
                 return;
@@ -812,8 +731,7 @@ export default function RaidPlannerTab({
 
                 const freshData = baseCharacters.find(c => c.uniqueId === slotChar.uniqueId);
                 if (freshData) return { ...slotChar, ...freshData };
-
-                return null;
+                return { ...slotChar, unavailable: true };
             })
         }));
     }, [visibleGroups, baseCharacters]);
@@ -858,7 +776,7 @@ export default function RaidPlannerTab({
                 const isGroupFullyCompleted = members.every(slotChar => {
                     const memberInfo = partyTasks.find(m => m.userId === slotChar.ownerId);
                     const charPref = memberInfo?.prefsByChar?.[slotChar.name]?.raids?.[group.raidName];
-                    const currentGates = matchesGroup(group, charPref)
+                    const currentGates = matchesTask(group, charPref)
                         ? (charPref?.gates || [])
                         : [];
                     return allGates.length > 0 && allGates.every(g => currentGates.includes(g));
@@ -973,18 +891,18 @@ export default function RaidPlannerTab({
     const waitlistCharacters = useMemo(() => {
         if (!activeGroup) return [];
 
-        const entryRequirements = getSelectionEntryRequirements(activeGroup.raidName, groupSelection(activeGroup));
+        if (!validPartySelection(activeGroup)) return [];
 
-        const assignedUniqueIdsForThisRaid = new Set([
-            ...syncedGroups.filter(g => g.raidName === activeGroup.raidName).flatMap(g => g.slots.map(s => s?.uniqueId)),
-            ...otherGroups.filter(g => g.raidName === activeGroup.raidName).flatMap(g => g.slots.map(s => s?.uniqueId))
+        const assignedNamesForThisRaid = new Set([
+            ...syncedGroups.filter(g => g.raidName === activeGroup.raidName).flatMap(g => g.slots.map(s => s?.name)),
+            ...otherGroups.filter(g => g.raidName === activeGroup.raidName).flatMap(g => g.slots.map(s => s?.name))
         ].filter(Boolean));
 
         const ownersInActiveGroup = new Set(activeGroup.slots.map(s => s?.ownerId).filter(Boolean));
 
         return baseCharacters.filter(char => {
-            if (!meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) return false;
-            if (assignedUniqueIdsForThisRaid.has(char.uniqueId)) return false;
+            if (!canEnter(activeGroup, char)) return false;
+            if (assignedNamesForThisRaid.has(char.name)) return false;
             if (ownersInActiveGroup.has(char.ownerId)) return false;
 
             return true;
@@ -993,7 +911,7 @@ export default function RaidPlannerTab({
             const memberInfo = partyTasks.find(m => m.userId === char.ownerId);
             const charPref = memberInfo?.prefsByChar?.[char.name]?.raids?.[activeGroup.raidName];
             const allGates = groupGates(activeGroup).map(g => g.index);
-            const currentGates = matchesGroup(activeGroup, charPref) ? (charPref?.gates || []) : [];
+            const currentGates = matchesTask(activeGroup, charPref) ? (charPref?.gates || []) : [];
 
             const isFullyCompleted = allGates.length > 0 && allGates.every((g: number) => currentGates.includes(g));
 
@@ -1008,30 +926,7 @@ export default function RaidPlannerTab({
             const newIndex = groups.findIndex((item) => item.id === over.id);
             if (oldIndex < 0 || newIndex < 0) return;
             const newGroups = arrayMove(groups, oldIndex, newIndex);
-            setGroups(newGroups);
-
-            if (disablePersistence || !partyId) {
-                setOriginalGroups(newGroups);
-                broadcastPlannerGroups(newGroups);
-                return;
-            }
-
-            try {
-                const payload = serializeGroupsForSync(newGroups);
-                broadcastPlannerGroups(payload);
-
-                const res = await fetch(apiEndpoint, {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({ groups: payload }),
-                });
-
-                if (res.ok) {
-                    setOriginalGroups(payload);
-                }
-            } catch (error) {
-                console.error("Auto Save Order Error:", error);
-            }
+            await applyGroupChange(newGroups);
         }
     };
 
@@ -1049,26 +944,12 @@ export default function RaidPlannerTab({
         setIsSaving(true);
 
         try {
-            const payload = serializeGroupsForSync(groups);
+            const payload = serializeGroupsForSync(groups.map(g => syncedGroups.find(s => s.id === g.id) ?? g));
+            const issue = validatePlanner(payload, originalGroups, otherGroups.filter(g => !g.expiresAt || g.expiresAt > Date.now()));
+            if (issue) throw new Error(issue);
 
-            if (disablePersistence || !partyId) {
-                setOriginalGroups(payload);
-                broadcastPlannerGroups(payload);
-                setIsEditMode(false);
-                setActiveGroupId(null);
-                return;
-            }
-
-            const res = await fetch(apiEndpoint, {
-                method: "POST",
-                headers: { "Content-Type": "application/json" },
-                body: JSON.stringify({ groups: payload }),
-            });
-
-            if (!res.ok) {
-                throw new Error("편성 저장에 실패했습니다.");
-            }
-
+            await postGroups(payload);
+            setGroups(payload);
             setOriginalGroups(payload);
             broadcastPlannerGroups(payload);
             setIsEditMode(false);
@@ -1089,465 +970,84 @@ export default function RaidPlannerTab({
         setActiveGroupId(null);
     };
 
+    const options = { sort: autoSetupSortType, flexible, tracerSynergy };
+    const assignments = [...groups, ...otherGroups].filter(g => !g.expiresAt || g.expiresAt > now);
+    const activeUsers = autoSetupUsers.filter(id => allPartyUsers.some(user => user.id === id));
+    const activeRaids = autoSetupRaids.filter(key => allAvailableRaidDiffs.some(([signature, difficulty]) =>
+        key === signature || key === signature.split("::")[0] + "::" + difficulty));
+    const included = (owner: string) => !activeUsers.length || activeUsers.includes(owner);
+    const prefsFor = (char: {ownerId: string; name: string}) =>
+        partyTasks.find(m => m.userId === char.ownerId)?.prefsByChar?.[char.name]?.raids;
+
     const handleSmartAutoFill = () => {
-        if (!activeGroup) {
-            alert("자동 편성할 레이드 그룹을 선택해주세요.");
-            return;
-        }
-
-        if (!window.confirm(`[${activeGroup.groupName}] 그룹의 빈자리를 최적의 조합으로 자동 편성하시겠습니까?`)) return;
-
-        const newGroups = (() => {
-            const prevGroups = groups;
-            const newGroups = prevGroups.map(g => ({ ...g, slots: [...g.slots] }));
-            const targetGroupIndex = newGroups.findIndex(g => g.id === activeGroupId);
-            if (targetGroupIndex === -1) return prevGroups;
-            const targetGroup = newGroups[targetGroupIndex];
-            const allGates = groupGates(targetGroup).map(g => g.index);
-
-            const entryRequirements = getSelectionEntryRequirements(targetGroup.raidName, groupSelection(targetGroup));
-
-            const assignedUniqueIds = new Set([
-                ...newGroups.filter(g => g.raidName === targetGroup.raidName).flatMap(g => g.slots).filter(Boolean).map(c => c.uniqueId),
-                ...otherGroups.filter(g => g.raidName === targetGroup.raidName).flatMap(g => g.slots).filter(Boolean).map(c => c.uniqueId)
-            ]);
-
-            const ownersInThisGroup = new Set(targetGroup.slots.filter(Boolean).map(c => c.ownerId));
-            const namesInThisGroup = new Set(targetGroup.slots.filter(Boolean).map(c => c.name));
-
-
-            let candidates = baseCharacters.filter((c: any) => {
-                if (!meetsRaidEntryRequirements(entryRequirements, c.itemLevelNum || 0, c.combatPower)) return false;
-                if (assignedUniqueIds.has(c.uniqueId)) return false;
-                if (ownersInThisGroup.has(c.ownerId)) return false;
-                if (namesInThisGroup.has(c.name)) return false;
-                if (autoSetupUsers.length > 0 && !autoSetupUsers.includes(c.ownerId)) return false;
-
-                const memberInfo = partyTasks.find(m => m.userId === c.ownerId);
-                const charPref = memberInfo?.prefsByChar?.[c.name]?.raids?.[targetGroup.raidName];
-
-                if (matchesGroup(targetGroup, charPref)) {
-                    const currentGates = charPref?.gates || [];
-                    const isFullyCompleted = allGates.length > 0 && allGates.every((g: number) => currentGates.includes(g));
-
-                    return !isFullyCompleted; // 다 깨지 않은 캐릭터만 후보로 등록
-                }
-
-                return false;
+        if (!activeGroup) return alert("자동 편성할 레이드 그룹을 선택해주세요.");
+        if (!validPartySelection(activeGroup)) return alert("먼저 파티 난이도를 다시 선택해주세요.");
+        const { raidName } = activeGroup;
+        const pool = baseCharacters.filter(c => included(c.ownerId) && canEnter(activeGroup, c)
+            && !isAssigned(assignments, raidName, c.name)
+            && !activeGroup.slots.some(s => s?.ownerId === c.ownerId));
+        const matching = pool.filter(c => pendingTask(activeGroup, prefsFor(c)?.[raidName]));
+        let slots = fillGroup(activeGroup.slots, matching, options);
+        // Never borrow a companion run, a hidden task or a partially cleared different difficulty.
+        if (slots.includes(null)) {
+            const spare = pool.filter(c => {
+                const pref = prefsFor(c)?.[raidName];
+                return !pref || (pref.enabled && !pref.gates?.length && validPartySelection({ ...pref, raidName })
+                    && !matchesTask(activeGroup, pref));
             });
-
-            const validCPCandidates = candidates.filter((c: any) => parseCP(c.combatPower) > 0);
-            const totalCandidatesCP = validCPCandidates.reduce((sum: number, c: any) => sum + parseCP(c.combatPower), 0);
-            const globalAvgCP = validCPCandidates.length > 0 ? Math.floor(totalCandidatesCP / validCPCandidates.length) : 0;
-
-            for (let i = 0; i < targetGroup.maxMembers; i++) {
-                if (targetGroup.slots[i] !== null) continue;
-
-                const currentMembers = targetGroup.slots.filter(Boolean);
-                const currentTotalCP = currentMembers.reduce((sum, c) => sum + parseCP(c.combatPower), 0);
-                const remainingSlots = targetGroup.maxMembers - currentMembers.length;
-
-                let targetCP = 0;
-                if (globalAvgCP > 0) {
-                    const idealTotalCP = globalAvgCP * targetGroup.maxMembers;
-                    targetCP = Math.max(1000, (idealTotalCP - currentTotalCP) / remainingSlots);
-                }
-
-                const partyIndex = Math.floor(i / 4);
-                const currentPartySlots = targetGroup.slots.slice(partyIndex * 4, partyIndex * 4 + 4).filter(Boolean);
-
-                const hasSupporter = currentPartySlots.some(c => isSupporterChar(c.className || "", (c as any).jobEngraving || ""));
-                const currentDpsCount = currentPartySlots.filter(c => !isSupporterChar(c.className || "", (c as any).jobEngraving || "")).length;
-                const partyClasses = currentPartySlots.map(c => c.className);
-
-                const partySynergies = new Set<string>();
-                let hasBackHeadSynergy = false;
-                let backHeadCount = 0;
-
-                currentPartySlots.forEach(c => {
-                    const cClassName = c.className || "";
-                    const cJobEngraving = (c as any).jobEngraving || "";
-
-                    const syns = getCharSynergies(cClassName, cJobEngraving, tracerSynergy);
-                    syns.forEach(s => partySynergies.add(s));
-                    if (syns.includes("백헤드 피증")) hasBackHeadSynergy = true;
-
-                    const posType = getCharPositionalType(cClassName, cJobEngraving);
-                    if (posType === "BACK_HEAD" || posType === "QUASI") backHeadCount++;
-                });
-
-
-
-                let bestCandidate = null;
-                let bestScore = -Infinity;
-
-                for (const candidate of candidates) {
-                    const candidateCP = parseCP(candidate.combatPower);
-                    let score = 0; // 👈 여기서 score가 만들어집니다.
-
-                    const cClassName = candidate.className || ""; // 👈 여기서 cClassName이 만들어집니다.
-                    const cEngraving = candidate.jobEngraving || "";
-
-                    const isSupp = isSupporterChar(cClassName, cEngraving);
-                    const isSupporterSlot = (i % 4 === 3); // 4번 자리(인덱스 3, 7, 11...)인지 확인
-
-                    if (isSupporterSlot && !isSupp) continue; // 4번 자리는 서포터만 배치 가능
-                    if (!isSupporterSlot && isSupp) continue; // 1~3번 자리는 딜러만 배치 가능
-                    const hasSameClassInSameRole = currentPartySlots.some(member => {
-                        const memberIsSupp = isSupporterChar(member.className || "", member.jobEngraving || "");
-                        return member.className === cClassName && memberIsSupp === isSupp;
-                    });
-                    if (hasSameClassInSameRole) continue;
-
-                    if (targetCP > 0 && candidateCP > 0) {
-                        const cpDiffRatio = Math.abs(targetCP - candidateCP) / targetCP;
-                        const cpPenaltyMultiplier = autoSetupSortType === "cp" ? 30000 : 10000;
-                        score = 10000 - (cpDiffRatio * cpPenaltyMultiplier);
-                    } else {
-                        score = candidate.itemLevelNum || 0;
-                    }
-
-                    const cSyns = getCharSynergies(cClassName, cEngraving, tracerSynergy);
-                    let overlapCount = 0;
-                    cSyns.forEach(s => {
-                        if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
-                            overlapCount += s === "치적" ? CRIT_SYNERGY_RATIO : 1;
-                        }
-                    });
-
-                    const overlapPenalty = autoSetupSortType === "synergy" ? 15000 : 5000;
-                    score -= (overlapCount * overlapPenalty);
-
-                    const posType = getCharPositionalType(cClassName, cEngraving);
-                    const bringsBackHeadSynergy = cSyns.includes("백헤드 피증");
-
-                    const posBonusMultiplier = POSITIONAL_SYNERGY_RATIO * (autoSetupSortType === "synergy" ? 1 : 0.4);
-                    if (hasBackHeadSynergy) {
-                        if (posType === "BACK_HEAD") score += (5000 * posBonusMultiplier);
-                        else if (posType === "QUASI") score += (2000 * posBonusMultiplier);
-                    }
-
-                    if (bringsBackHeadSynergy) {
-                        score += (backHeadCount * 3000 * posBonusMultiplier);
-                    }
-
-
-                    const isBlade = cClassName === "블레이드";
-                    const isWarlord = cClassName === "워로드";
-                    let dreamSynergyBonus = 0;
-
-                    const hasWarlordInParty = partyClasses.includes("워로드");
-                    const hasBladeInParty = partyClasses.includes("블레이드");
-
-                    const dreamBonusValue = autoSetupSortType === "synergy" ? 20000 : 8000;
-
-                    if (isBlade && hasWarlordInParty) {
-                        dreamSynergyBonus += dreamBonusValue;
-                    } else if (isWarlord && hasBladeInParty) {
-                        dreamSynergyBonus += dreamBonusValue;
-                    }
-
-                    score += dreamSynergyBonus;
-
-
-                    // 최고 점수 갱신 확인
-                    if (score > bestScore) {
-                        bestScore = score;
-                        bestCandidate = candidate;
-                    }
-                }
-
-                if (bestCandidate) {
-                    targetGroup.slots[i] = bestCandidate;
-                    assignedUniqueIds.add(bestCandidate.uniqueId);
-                    ownersInThisGroup.add(bestCandidate.ownerId);
-                    namesInThisGroup.add(bestCandidate.name);
-                    candidates = candidates.filter((c: any) => c.ownerId !== bestCandidate!.ownerId && c.name !== bestCandidate!.name);
-                }
-            }
-            return newGroups;
-        })();
-        if (newGroups !== groups) {
-            setGroups(newGroups);
-            broadcastPlannerGroups(newGroups);
+            const extra = fillGroup(slots, spare, options);
+            const names = extra.filter(c => c && !slots.includes(c)).map(c => c.name);
+            if (names.length && window.confirm("숙제 미설정 또는 다른 파티 난이도인 " + names.join(", ")
+                + "도 빈자리에 넣을까요? 개인 숙제는 유지되며 일괄 체크에서 제외됩니다.")) slots = extra;
         }
+        if (slots.every((c, i) => c === activeGroup.slots[i])) {
+            return alert("추가할 캐릭터가 없습니다. 남은 숙제, 중복 편성, 대상 유저와 역할군 설정을 확인해주세요.");
+        }
+        const next = groups.map(g => g.id === activeGroup.id ? { ...g, slots } : g);
+        setGroups(next);
+        broadcastPlannerGroups(next);
     };
 
     const handleFullAutoSetup = () => {
-        const resultGroups = (() => {
-            const prevGroups = groups;
-            const nextGroups = prevGroups.map(g => ({ ...g, slots: [...g.slots] }));
-
-            const assigned = new Set<string>();
-            nextGroups.forEach(g => {
-                g.slots.forEach(c => {
-                    if (c && !c.isGuest) assigned.add(`${c.uniqueId}::${g.raidName}`);
-                });
-            });
-            otherGroups.forEach(g => {
-                g.slots.forEach(c => {
-                    if (c && !c.isGuest) assigned.add(`${c.uniqueId}::${g.raidName}`);
-                });
-            });
-
-            const neededAssignments: { char: any; raidName: string; difficulty: string; gateDifficulties?: GateDifficulties; signature: string }[] = [];
-
-            baseCharacters.forEach(char => {
-                if (autoSetupUsers.length > 0 && !autoSetupUsers.includes(char.ownerId)) return;
-                const memberInfo = partyTasks.find(m => m.userId === char.ownerId);
-                const prefs = memberInfo?.prefsByChar?.[char.name]?.raids;
-                if (!prefs) return;
-
-                Object.entries(prefs).forEach(([raidName, pref]: [string, any]) => {
-                    if (pref.enabled && getSelectedRaidGates(raidName, pref).every(gate => isPartyDifficulty(raidName, gate.difficulty))) {
-                        const targetRaidDiff = `${raidName}::${getSelectionSignature(raidName, pref)}`;
-                        const legacyRaidDiff = `${raidName}::${pref.difficulty}`;
-                        if (autoSetupRaids.length > 0 && !autoSetupRaids.includes(targetRaidDiff) && !autoSetupRaids.includes(legacyRaidDiff)) return;
-
-                        const allGates = getSelectedRaidGates(raidName, pref).map(g => g.index);
-                        if (!allGates.length) return;
-                        const currentGates = pref.gates || [];
-                        const isFullyCompleted = allGates.length > 0 && allGates.every((g: number) => currentGates.includes(g));
-
-                        if (!isFullyCompleted && !assigned.has(`${char.uniqueId}::${raidName}`)) {
-                            const entryRequirements = getSelectionEntryRequirements(raidName, pref);
-                            if (meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) {
-                                neededAssignments.push({ char, raidName, difficulty: pref.difficulty, gateDifficulties: pref.gateDifficulties, signature: getSelectionSignature(raidName, pref) });
-                            }
-                        }
-                    }
-                });
-            });
-
-
-            if (neededAssignments.length === 0) {
-                alert("선택하신 조건에 맞는 편성 가능한 남은 숙제가 없습니다.");
-                return prevGroups;
+        const buckets = new Map<string, { selection: Selection; chars: typeof baseCharacters }>();
+        for (const char of baseCharacters) {
+            if (!included(char.ownerId)) continue;
+            for (const [raidName, pref] of Object.entries(prefsFor(char) ?? {})) {
+                const selection = { raidName, difficulty: pref.difficulty, gateDifficulties: pref.gateDifficulties };
+                if (!pendingTask(selection, pref) || !canEnter(selection, char)) continue;
+                if (isAssigned(assignments, raidName, char.name)) continue;
+                const key = raidName + "::" + getSelectionSignature(raidName, pref);
+                if (activeRaids.length && !activeRaids.includes(key) && !activeRaids.includes(raidName + "::" + pref.difficulty)) continue;
+                const bucket = buckets.get(key) ?? { selection, chars: [] };
+                if (!bucket.chars.some(c => c.name === char.name)) bucket.chars.push(char);
+                buckets.set(key, bucket);
             }
-
-            const raidDiffMap = new Map<string, any[]>();
-            neededAssignments.forEach(a => {
-                const key = `${a.raidName}::${a.signature}`;
-                if (!raidDiffMap.has(key)) raidDiffMap.set(key, []);
-                raidDiffMap.get(key)!.push(a.char);
-            });
-
-            const newlyCreatedGroups: RaidGroup[] = [];
-            raidDiffMap.forEach((chars, key) => {
-                const [raidName] = key.split("::");
-                const selection = neededAssignments.find(assignment => `${assignment.raidName}::${assignment.signature}` === key)!;
-                const info = raidInformation[raidName];
-                let maxMembers = 8;
-                if ((info as any).maxMembers) {
-                    maxMembers = (info as any).maxMembers;
-                } else {
-                    if (info.kind === "어비스" || raidName.includes("쿠크") || raidName.includes("세르카") || raidName.includes("카양겔") || raidName.includes("상아탑")) maxMembers = 4;
-                    else if (info.kind === "에픽") maxMembers = 8;
-                }
-                const ownerCounts = new Map<string, number>();
-                let dpsCount = 0;
-                let suppCount = 0;
-
-                chars.forEach(c => {
-                    ownerCounts.set(c.ownerId, (ownerCounts.get(c.ownerId) || 0) + 1);
-
-                    // 💡 딜러와 서포터가 각각 몇 명인지 카운트
-                    const isSupp = isSupporterChar(c.className || "", c.jobEngraving || "");
-                    if (isSupp) suppCount++;
-                    else dpsCount++;
-                });
-
-                const maxFromOneOwner = Math.max(0, ...Array.from(ownerCounts.values()));
-
-                // 💡 4인 파티(서폿 1자리/딜러 3자리)와 8인 파티(서폿 2자리/딜러 6자리) 비율 자동 계산
-                const suppSlotsPerGroup = maxMembers / 4;
-                const dpsSlotsPerGroup = maxMembers - suppSlotsPerGroup;
-
-                // 💡 딜러를 다 넣으려면 몇 파티가 필요한지, 서포터를 다 넣으려면 몇 파티가 필요한지 각각 계산
-                const groupsNeededForDps = Math.ceil(dpsCount / dpsSlotsPerGroup);
-                const groupsNeededForSupp = Math.ceil(suppCount / suppSlotsPerGroup);
-
-                // 💡 딜러/서포터 필요 파티 수, 그리고 본배럭 중복 방지 제한 중 가장 큰 값을 파티 개수로 확정!
-                const numGroups = Math.max(groupsNeededForDps, groupsNeededForSupp, maxFromOneOwner);
-
-                for (let i = 0; i < numGroups; i++) {
-                    newlyCreatedGroups.push({
-                        id: `auto-${Date.now()}-${Math.random().toString(36).substr(2, 9)}`,
-                        raidName,
-                        groupName: `${raidName} ${i + 1}팟`,
-                        difficulty: selection.difficulty,
-                        gateDifficulties: selection.gateDifficulties,
-                        maxMembers,
-                        slots: Array(maxMembers).fill(null),
-                        isPinned: false
-                    });
-                }
-            });
-
-            let availableAssignments = [...neededAssignments];
-
-            newlyCreatedGroups.forEach(targetGroup => {
-                let candidates = availableAssignments
-                    .filter(a => a.raidName === targetGroup.raidName && a.signature === getSelectionSignature(targetGroup.raidName, groupSelection(targetGroup)))
-                    .map(a => a.char);
-
-                const validCPCandidates = candidates.filter((c: any) => parseCP(c.combatPower) > 0);
-                const totalCandidatesCP = validCPCandidates.reduce((sum: number, c: any) => sum + parseCP(c.combatPower), 0);
-                const globalAvgCP = validCPCandidates.length > 0 ? Math.floor(totalCandidatesCP / validCPCandidates.length) : 0;
-
-                const ownersInThisGroup = new Set<string>();
-                const namesInThisGroup = new Set<string>();
-
-                for (let i = 0; i < targetGroup.maxMembers; i++) {
-                    if (candidates.length === 0) break;
-
-                    const currentMembers = targetGroup.slots.filter(Boolean);
-                    const currentTotalCP = currentMembers.reduce((sum, c) => sum + parseCP(c.combatPower), 0);
-                    const remainingSlots = targetGroup.maxMembers - currentMembers.length;
-
-                    let targetCP = 0;
-                    if (globalAvgCP > 0) {
-                        const idealTotalCP = globalAvgCP * targetGroup.maxMembers;
-                        targetCP = Math.max(1000, (idealTotalCP - currentTotalCP) / remainingSlots);
-                    }
-
-                    const partyIndex = Math.floor(i / 4);
-                    const currentPartySlots = targetGroup.slots.slice(partyIndex * 4, partyIndex * 4 + 4).filter(Boolean);
-
-                    const hasSupporter = currentPartySlots.some(c => isSupporterChar(c.className || "", (c as any).jobEngraving || ""));
-                    const currentDpsCount = currentPartySlots.filter(c => !isSupporterChar(c.className || "", (c as any).jobEngraving || "")).length;
-                    const partyClasses = currentPartySlots.map(c => c.className);
-
-                    const partySynergies = new Set<string>();
-
-                    let hasBackHeadSynergy = false;
-                    let backHeadCount = 0;
-
-                    currentPartySlots.forEach(c => {
-                        const cClassName = c.className || "";
-                        const cJobEngraving = (c as any).jobEngraving || "";
-
-                        const syns = getCharSynergies(cClassName, cJobEngraving, tracerSynergy);
-                        syns.forEach(s => partySynergies.add(s));
-                        if (syns.includes("백헤드 피증")) hasBackHeadSynergy = true;
-
-                        const posType = getCharPositionalType(cClassName, cJobEngraving);
-                        if (posType === "BACK_HEAD" || posType === "QUASI") backHeadCount++;
-                    });
-
-
-                    let bestCandidate = null;
-                    let bestScore = -Infinity;
-                    for (const candidate of candidates) {
-                        const candidateCP = parseCP(candidate.combatPower);
-                        let score = 0;
-
-                        const cClassName = candidate.className || "";
-                        const cEngraving = candidate.jobEngraving || "";
-
-                        const isSupp = isSupporterChar(cClassName, cEngraving);
-                        const isSupporterSlot = (i % 4 === 3); // 4번 자리(인덱스 3, 7, 11...)인지 확인
-
-                        if (isSupporterSlot && !isSupp) continue; // 4번 자리는 서포터만 배치 가능
-                        if (!isSupporterSlot && isSupp) continue; // 1~3번 자리는 딜러만 배치 가능
-                        const hasSameClassInSameRole = currentPartySlots.some(member => {
-                            const memberIsSupp = isSupporterChar(member.className || "", member.jobEngraving || "");
-                            return member.className === cClassName && memberIsSupp === isSupp;
-                        });
-                        if (hasSameClassInSameRole) continue;
-
-                        // 💡 [옵션 반영] CP 매칭 페널티
-                        if (targetCP > 0 && candidateCP > 0) {
-                            const cpDiffRatio = Math.abs(targetCP - candidateCP) / targetCP;
-                            const cpPenaltyMultiplier = autoSetupSortType === "cp" ? 30000 : 10000;
-                            score = 10000 - (cpDiffRatio * cpPenaltyMultiplier);
-                        } else {
-                            score = candidate.itemLevelNum || 0;
-                        }
-
-                        const cSyns = getCharSynergies(cClassName, cEngraving, tracerSynergy);
-                        let overlapCount = 0;
-                        cSyns.forEach(s => {
-                            if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
-                                overlapCount += s === "치적" ? CRIT_SYNERGY_RATIO : 1;
-                            }
-                        });
-
-                        // 💡 [옵션 반영] 시너지 겹침 페널티
-                        const overlapPenalty = autoSetupSortType === "synergy" ? 15000 : 5000;
-                        score -= (overlapCount * overlapPenalty);
-
-                        const posType = getCharPositionalType(cClassName, cEngraving);
-                        const bringsBackHeadSynergy = cSyns.includes("백헤드 피증");
-
-                        // 💡 [옵션 반영] 백헤드 가점 보너스
-                        const posBonusMultiplier = POSITIONAL_SYNERGY_RATIO * (autoSetupSortType === "synergy" ? 1 : 0.4);
-                        if (hasBackHeadSynergy) {
-                            if (posType === "BACK_HEAD") score += (5000 * posBonusMultiplier);
-                            else if (posType === "QUASI") score += (2000 * posBonusMultiplier);
-                        }
-
-                        if (bringsBackHeadSynergy) {
-                            score += (backHeadCount * 3000 * posBonusMultiplier);
-                        }
-
-
-                        const isBlade = cClassName === "블레이드";
-                        const isWarlord = cClassName === "워로드";
-                        let dreamSynergyBonus = 0;
-
-                        const hasWarlordInParty = partyClasses.includes("워로드");
-                        const hasBladeInParty = partyClasses.includes("블레이드");
-
-                        const dreamBonusValue = autoSetupSortType === "synergy" ? 20000 : 8000;
-
-                        if (isBlade && hasWarlordInParty) {
-                            dreamSynergyBonus += dreamBonusValue;
-                        } else if (isWarlord && hasBladeInParty) {
-                            dreamSynergyBonus += dreamBonusValue;
-                        }
-
-                        score += dreamSynergyBonus;
-
-
-                        if (score > bestScore) {
-                            bestScore = score;
-                            bestCandidate = candidate;
-                        }
-                    }
-                    if (bestCandidate) {
-                        targetGroup.slots[i] = bestCandidate;
-
-                        // ❌ 여기에 있던 assignedUniqueIds.add(...) 삭제됨!
-                        ownersInThisGroup.add(bestCandidate.ownerId);
-                        namesInThisGroup.add(bestCandidate.name);
-
-                        candidates = candidates.filter((c: any) => c.ownerId !== bestCandidate!.ownerId && c.name !== bestCandidate!.name);
-                        availableAssignments = availableAssignments.filter(a => !(a.char.uniqueId === bestCandidate!.uniqueId && a.raidName === targetGroup.raidName));
-                    }
-                } // <- for 루프 끝
-            }); // <- newlyCreatedGroups.forEach 끝
-
-            // 🚀 최소 인원 필터링
-            const validNewGroups = newlyCreatedGroups.filter(g => {
-                const currentMembersCount = g.slots.filter(slot => slot !== null).length;
-                return currentMembersCount >= autoSetupMinMembers;
-            });
-
-            if (validNewGroups.length === 0 && newlyCreatedGroups.length > 0) {
-                setTimeout(() => alert(`캐릭터 수가 부족하여 최소 편성 인원(${autoSetupMinMembers}명)을 만족하는 새 파티가 만들어지지 않았습니다.`), 100);
-            }
-
-            const resultGroups = [...nextGroups, ...validNewGroups];
-            return resultGroups;
-        })();
-        if (resultGroups !== groups) {
-            setGroups(resultGroups);
-            broadcastPlannerGroups(resultGroups);
         }
-
+        if (!buckets.size) return alert("선택한 조건에 맞는 미편성 파티 숙제가 없습니다.");
+        const created: RaidGroup[] = [];
+        const skipped: string[] = [];
+        for (const { selection, chars } of buckets.values()) {
+            const maxMembers = getRaidMaxMembers(selection.raidName);
+            const parties = buildParties(chars, maxMembers, autoSetupMinMembers, options);
+            const remaining = chars.length - parties.flat().filter(Boolean).length;
+            if (remaining) skipped.push(selection.raidName + " " + getSelectionLabel(selection.raidName,
+                selection as RaidDifficultySelection) + " " + remaining + "명");
+            parties.forEach((slots, index) => created.push({
+                ...selection, id: "auto-" + Date.now() + "-" + Math.random().toString(36).slice(2),
+                groupName: selection.raidName + " " + (index + 1) + "팟",
+                slots, maxMembers, isPinned: false,
+            }));
+        }
+        if (skipped.length) alert("최소 인원·동일 원정대·역할군 조건으로 미편성\n" + skipped.join("\n"));
+        if (!created.length) return;
+        setSelectedUsers([]);
+        setSelectedRaids([]);
+        const next = [...groups, ...created];
+        setGroups(next);
+        broadcastPlannerGroups(next);
         setShowAutoSetupSettings(false);
     };
+
     const updateGroupName = (groupId: string, newName: string) => {
         const nextGroups = groups.map(g => g.id === groupId ? { ...g, groupName: newName } : g);
         setGroups(nextGroups);
@@ -1558,21 +1058,6 @@ export default function RaidPlannerTab({
         const nextGroups = groups.map(g => g.id === groupId ? { ...g, scheduleDay: day, scheduleTime: time } : g);
         setGroups(nextGroups);
         broadcastPlannerGroups(nextGroups);
-    };
-
-    const getRaidMaxMembers = (raidName: string) => {
-        const info = raidInformation[raidName];
-        let max = 8;
-        if ((info as any).maxMembers) {
-            max = (info as any).maxMembers;
-        } else {
-            if (info.kind === "어비스") max = 4;
-            else if (info.kind === "에픽") max = 8;
-            if (raidName.includes("쿠크") || raidName.includes("세르카") || raidName.includes("카양겔") || raidName.includes("상아탑")) {
-                max = 4;
-            }
-        }
-        return max;
     };
 
     const openAddModal = () => {
@@ -1586,8 +1071,9 @@ export default function RaidPlannerTab({
     const openEditGroupModal = (group: RaidGroup) => {
         setEditingGroupId(group.id);
         setSelectedRaidName(group.raidName);
-        setSelectedDifficulty(group.difficulty);
-        setSelectedGateDifficulties(group.gateDifficulties ?? {});
+        const valid = validPartySelection(group);
+        setSelectedDifficulty(valid ? group.difficulty : null);
+        setSelectedGateDifficulties(valid ? group.gateDifficulties ?? {} : {});
         setIsAddModalOpen(true);
     };
 
@@ -1598,23 +1084,27 @@ export default function RaidPlannerTab({
 
     const confirmAddGroup = () => {
         if (!selectedRaidName || !selectedDifficulty) return;
+        const selection = { raidName: selectedRaidName, difficulty: selectedDifficulty, gateDifficulties: selectedGateDifficulties };
+        if (!validPartySelection(selection)) return alert("파티 난이도를 다시 선택해주세요.");
 
         const max = getRaidMaxMembers(selectedRaidName);
 
         if (editingGroupId) {
+            const source = syncedGroups.find(g => g.id === editingGroupId);
+            if (!source) return;
+            const { kept, removed } = reassignSlots(selection, source.slots, assignments.filter(g => g.id !== editingGroupId));
+            if (removed.length && !window.confirm("입장 조건, 중복 또는 인원 제한으로 " + removed.map(c => c.name).join(", ")
+                + "의 배정이 해제됩니다. 개인 숙제 기록은 유지됩니다. 계속할까요?")) return;
             const nextGroups = groups.map(group => {
                 if (group.id !== editingGroupId) return group;
-
-                const nextSlots = group.slots.slice(0, max);
-                while (nextSlots.length < max) nextSlots.push(null);
-
                 return {
                     ...group,
                     raidName: selectedRaidName,
                     difficulty: selectedDifficulty,
                     gateDifficulties: selectedGateDifficulties,
                     maxMembers: max,
-                    slots: nextSlots,
+                    slots: kept,
+                    resetAt: undefined, expiresAt: undefined,
                     groupName: group.groupName === group.raidName ? selectedRaidName : group.groupName,
                 };
             });
@@ -1699,9 +1189,9 @@ export default function RaidPlannerTab({
             const slotIndex = parseInt(slotIndexStr, 10);
 
             const targetGroup = groups.find(g => g.id === groupId);
-            if (!targetGroup) return;
+            if (!targetGroup || !validPartySelection(targetGroup)) return alert("먼저 파티 난이도를 선택해주세요.");
 
-            const existingChar = targetGroup.slots[slotIndex];
+            const existingChar = syncedGroups.find(g => g.id === groupId)?.slots[slotIndex];
 
             const sourceGroupId = active.data.current?.sourceGroupId;
             const sourceSlotIndex = active.data.current?.sourceSlotIndex;
@@ -1741,7 +1231,7 @@ export default function RaidPlannerTab({
 
             if (sourceGroup && existingChar && sourceGroup.id !== targetGroup.id) {
                 const sourceRequirements = getSelectionEntryRequirements(sourceGroup.raidName, groupSelection(sourceGroup));
-                if (!meetsRaidEntryRequirements(sourceRequirements, existingChar.itemLevelNum || 0, existingChar.combatPower)) {
+                if (!validPartySelection(sourceGroup) || !meetsRaidEntryRequirements(sourceRequirements, existingChar.itemLevelNum || 0, existingChar.combatPower)) {
                     alert("교체할 캐릭터가 출발지 그룹의 입장 조건을 충족하지 않습니다.");
                     return;
                 }
@@ -1771,6 +1261,8 @@ export default function RaidPlannerTab({
             }
 
             tg.slots[slotIndex] = char;
+            const issue = validatePlanner(nextGroups, groups, otherGroups);
+            if (issue) return alert(issue);
             setGroups(nextGroups);
             broadcastPlannerGroups(nextGroups);
 
@@ -1997,7 +1489,7 @@ export default function RaidPlannerTab({
                                     </button>
 
                                     {showAutoSetupSettings && (
-                                        <div className="absolute top-full left-0 mt-2 w-56 p-4 rounded-xl bg-[var(--surface-1e2028)] border border-[var(--overlay-ink)]/10 shadow-[0_10px_40px_rgba(0,0,0,0.7)] z-[100] animate-in fade-in slide-in-from-top-2 duration-200">
+                                        <div className="absolute top-full left-0 mt-2 w-64 max-h-[70vh] overflow-y-auto p-4 rounded-xl bg-[var(--surface-1e2028)] border border-[var(--overlay-ink)]/10 shadow-[0_10px_40px_rgba(0,0,0,0.7)] z-[100] animate-in fade-in slide-in-from-top-2 duration-200">
                                             <div className="flex items-center justify-between mb-3">
                                                 <h4 className="text-xs font-bold text-white">자동 세팅 설정</h4>
                                                 <button
@@ -2016,9 +1508,9 @@ export default function RaidPlannerTab({
                                                     <span className="text-[11px] text-gray-400">최소 파티 인원</span>
                                                     <div className="flex items-center gap-1.5">
                                                         <input
-                                                            type="number" min={1} max={16}
+                                                            type="number" min={1} max={8}
                                                             value={autoSetupMinMembers}
-                                                            onChange={(e) => setAutoSetupMinMembers(Number(e.target.value))}
+                                                            onChange={(e) => setAutoSetupMinMembers(Math.max(1, Math.min(8, Math.floor(Number(e.target.value)))))}
                                                             className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md px-1 text-xs text-center text-white focus:outline-none focus:border-[#5B69FF] appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
                                                         />
                                                         <span className="text-[10px] text-gray-500">명 이상</span>
@@ -2027,9 +1519,13 @@ export default function RaidPlannerTab({
                                                 </div>
                                                 {/* 우선 편성 기준 UI */}
                                                 <div className="space-y-1.5">
+                                                    <label className="flex items-center gap-2 text-xs text-gray-300 mb-2">
+                                                        <input type="checkbox" checked={flexible} onChange={e => setFlexible(e.target.checked)} />
+                                                        역할군 상관없이 빈자리 채우기
+                                                    </label>
                                                     <label className="text-[11px] text-gray-400 block">트레이서 시너지
                                     <select className="ml-2 bg-[var(--surface-16181d)] p-1" value={tracerSynergy} onChange={e => setTracerSynergy(e.target.value)}>
-                                        <option value="">확인 중 · 제외</option>
+                                        <option value="">스킬 자동 감지</option>
                                         {[...new Set(Object.values(SYNERGY_MAP).flat())].map(value => <option key={value}>{value}</option>)}
                                     </select>
                                 </label>
@@ -2059,7 +1555,7 @@ export default function RaidPlannerTab({
                                                         {allAvailableRaidDiffs.map(([raidDiffKey, baseDifficulty]) => {
                                                             const [raidName, signature] = raidDiffKey.split("::");
                                                             const legacyKey = `${raidName}::${baseDifficulty}`;
-                                                            const isActive = autoSetupRaids.includes(raidDiffKey) || autoSetupRaids.includes(legacyKey);
+                                                            const isActive = activeRaids.includes(raidDiffKey) || activeRaids.includes(legacyKey);
                                                             const displayDiff = signatureLabel(raidName, signature);
 
                                                             return (
@@ -2091,7 +1587,7 @@ export default function RaidPlannerTab({
                                                     </span>
                                                     <div className="max-h-32 overflow-y-auto custom-scrollbar pr-1 bg-[var(--surface-0f1115)] rounded-lg border border-[var(--overlay-ink)]/5 p-1 flex flex-col gap-0.5">
                                                         {allPartyUsers.map(user => {
-                                                            const isActive = autoSetupUsers.includes(user.id);
+                                                            const isActive = activeUsers.includes(user.id);
                                                             return (
                                                                 <button
                                                                     key={user.id}
@@ -2486,7 +1982,7 @@ export default function RaidPlannerTab({
                             <div className="mt-5 flex flex-col gap-2 max-h-[220px] overflow-y-auto custom-scrollbar pr-1 relative z-10 text-left animate-in slide-in-from-bottom-2 fade-in">
                                 <div className="text-xs font-bold text-gray-500 mb-1 px-1">추가할 캐릭터를 선택하세요</div>
                                 {(() => {
-                                    const filteredChars = guestSearchResult.roster.filter(char => meetsRaidEntryRequirements(guestRequirements, char.itemLevelNum, char.combatPower));
+                                    const filteredChars = guestSearchResult.roster.filter(char => guestTargetGroup && canEnter(guestTargetGroup, char));
 
                                     if (filteredChars.length === 0) {
                                         return (
@@ -2613,6 +2109,7 @@ export default function RaidPlannerTab({
                                                         onClick={() => {
                                                             if (selectedRaidName !== raidName) {
                                                                 setSelectedRaidName(raidName);
+                                                        setSelectedDifficulty(Object.keys(info.difficulty).find(key => isPartyDifficulty(raidName, key)) ?? null);
                                                                 setSelectedGateDifficulties({});
                                                             }
                                                         }}
@@ -2760,9 +2257,9 @@ function ReadOnlyGroupCard({
         return group.slots.map((slotChar) => {
             if (!slotChar) return null;
 
-            if (slotChar.isGuest) {
+            if (slotChar.isGuest || slotChar.unavailable) {
                 return {
-                    ...slotChar,
+                    ...slotChar, checkable: false,
                     currentGates: [],
                     isFullyCompleted: false
                 };
@@ -2771,7 +2268,7 @@ function ReadOnlyGroupCard({
             const member = partyTasks.find(m => m.userId === slotChar.ownerId);
             const charPref = member?.prefsByChar?.[slotChar.name]?.raids?.[group.raidName];
 
-            const currentGates = matchesGroup(group, charPref)
+            const currentGates = matchesTask(group, charPref)
                 ? (charPref?.gates || [])
                 : [];
 
@@ -2779,6 +2276,7 @@ function ReadOnlyGroupCard({
 
             return {
                 ...slotChar,
+                checkable: matchesTask(group, charPref) && canEnter(group, slotChar),
                 currentGates,
                 isFullyCompleted
             };
@@ -2834,7 +2332,8 @@ function ReadOnlyGroupCard({
                             <span className={`text-xs px-2 py-0.5 rounded font-bold ${colors.badge}`}>
                                 {getSelectionLabel(group.raidName, groupSelection(group))}
                             </span>
-                            {getGroupAvgCP(group.slots) > 0 && (
+                            {groupWarning(group) && <span className="text-xs text-amber-400">{groupWarning(group)}</span>}
+                        {getGroupAvgCP(group.slots) > 0 && (
                                 <span className="text-xs px-2 py-0.5 rounded font-bold bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
                                     평균 : {getGroupAvgCP(group.slots).toLocaleString()}
                                 </span>
@@ -2846,7 +2345,7 @@ function ReadOnlyGroupCard({
                         {allGates.length > 0 && (
                             <div className="flex items-center gap-1.5 mt-1">
                                 {allGates.map(g => {
-                                    const partyGroupChars = charStates.filter((c): c is NonNullable<typeof c> => c !== null && !c.isGuest);
+                                    const partyGroupChars = charStates.filter((c): c is NonNullable<typeof c> => c !== null && !c.isGuest && c.checkable);
                                     const isAllChecked = partyGroupChars.length > 0 && partyGroupChars.every(c => c.currentGates.includes(g));
                                     const gateDifficulty = getGateDifficulty(groupSelection(group), g);
                                     const diffStyle = gateStyles[difficultyTone(gateDifficulty)];
@@ -2857,7 +2356,11 @@ function ReadOnlyGroupCard({
                                             type="button"
                                             onClick={(e) => {
                                                 e.stopPropagation();
-                                                if (!onBulkToggleGate || partyGroupChars.length === 0) return;
+                                                if (!onBulkToggleGate) return;
+                                                const excluded = charStates.filter(c => c && !c.isGuest && !c.checkable);
+                                                if (!partyGroupChars.length) return alert("입장 조건과 개인 숙제 난이도가 일치하는 캐릭터가 없습니다.");
+                                                if (excluded.length && !window.confirm(excluded.map(c => c.name).join(", ")
+                                                    + "은 입장 조건 또는 숙제 설정이 달라 제외됩니다. 나머지만 체크할까요?")) return;
 
                                                 const targets = partyGroupChars.map(c => ({
                                                     userId: c.ownerId,
@@ -2974,7 +2477,7 @@ function ReadOnlyGroupCard({
 function ReadOnlyChar({ char, isCompleted }: { char: any, isCompleted?: boolean }) {
     const iconFileName = classIconMap[char.className] || 'default.svg';
     const iconUrl = `/icons/classes/${iconFileName}`;
-    const isSupporter = isSupporterChar(char.className || "", char.jobEngraving || "");
+    const isSupporter = isSupporterChar(char);
 
     return (
         <div className={`planner-readonly-member w-full h-full flex items-center gap-2 sm:gap-3 min-w-0 px-2 sm:px-3 transition-all ${isCompleted ? "opacity-90 grayscale brightness-75" : "opacity-100"}`}>
@@ -3199,7 +2702,8 @@ function GroupCard({
                                 {getSelectionLabel(group.raidName, groupSelection(group))}
                             </span>
 
-                            {getGroupAvgCP(group.slots) > 0 && (
+                            {groupWarning(group) && <span className="text-xs text-amber-400">{groupWarning(group)}</span>}
+                        {getGroupAvgCP(group.slots) > 0 && (
                                 <span className="text-xs px-2 py-0.5 rounded font-bold bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
                                     평균 : {getGroupAvgCP(group.slots).toLocaleString()}
                                 </span>
@@ -3409,7 +2913,7 @@ function DraggableCharacter({ char }: { char: any }) {
 
     const iconFileName = classIconMap[char.className] || 'default.svg';
     const iconUrl = `/icons/classes/${iconFileName}`;
-    const isSupporter = isSupporterChar(char.className || "", char.jobEngraving || "");
+    const isSupporter = isSupporterChar(char);
 
     if (isDragging) {
         return (
@@ -3539,7 +3043,7 @@ function DraggableCharacterInSlot({ char, groupId, slotIndex }: { char: any, gro
 
     const iconFileName = classIconMap[char.className] || 'default.svg';
     const iconUrl = `/icons/classes/${iconFileName}`;
-    const isSupporter = isSupporterChar(char.className || "", char.jobEngraving || "");
+    const isSupporter = isSupporterChar(char);
 
     return (
         <div

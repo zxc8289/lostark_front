@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
+import { checkPlannerSave } from "@/server/planner-save";
 import { getDb } from "@/db/client";
 
 export const runtime = "nodejs";
@@ -84,6 +85,8 @@ export async function POST(
 
     try {
         const db = await getDb();
+        const issue = await checkPlannerSave(db, partyIdNum, (session.user as { id: string }).id, body.groups, true);
+        if (issue) return NextResponse.json({ message: issue.message }, { status: issue.status });
         const partiesCol = db.collection("parties");
 
         const processedGroups = processPlannerData(body.groups);

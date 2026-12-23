@@ -1,5 +1,7 @@
 "use client";
 
+import RaidDifficultyPicker from "@/app/components/RaidDifficultyPicker";
+
 import { difficultyTone, difficultyStyles as DIFF_STYLE } from "@/app/lib/tasks/raid-display";
 import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
@@ -18,7 +20,8 @@ import {
     RefreshCw,
 
 } from "lucide-react";
-import { BONUS_MATERIALS } from "@/app/lib/calculators/bonus-materials";
+import Image from "next/image";
+import { BONUS_MATERIALS, MATERIAL_ICONS, raidMaterials } from "@/app/lib/calculators/bonus-materials";
 import { raidDifficultyLabel, DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
 
 const BONUS_RAIDS = Object.keys(raidInformation).filter((raidName) => isRaidBonusAvailable(raidName));
@@ -36,6 +39,7 @@ export default function MoreRewardCalculatorPage() {
     const [priceStatus, setPriceStatus] = useState("시세 조회 전입니다.");
     const [priceUpdatedAt, setPriceUpdatedAt] = useState<string | null>(null);
 
+    const [editGate, setEditGate] = useState<string | null>(null);
     const [values, setValues] = useState<Record<string, string>>({});
     const [excludedItems, setExcludedItems] = useState<Set<string>>(new Set());
     const [isMounted, setIsMounted] = useState(false);
@@ -238,26 +242,7 @@ export default function MoreRewardCalculatorPage() {
                                     </div>
                                 </div>
 
-                                <div className="space-y-2">
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                        난이도
-                                    </label>
-
-                                    <div className="grid grid-cols-3 gap-2 p-1 bg-[var(--surface-121318)] rounded-lg border border-[var(--overlay-ink)]/5">
-                                        {availableDiffs.map((d) => (
-                                            <button
-                                                key={d}
-                                                onClick={() => setDiff(d)}
-                                                className={`py-2 rounded-md text-sm font-bold transition-all border ${diff === d
-                                                    ? DIFF_STYLE[difficultyTone(d)]?.check
-                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF_STYLE[difficultyTone(d)]?.hover}`
-                                                    }`}
-                                            >
-                                                {getDiffLabel(raid, d)}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
+                                <RaidDifficultyPicker raid={raid} options={availableDiffs} selected={diff} onSelect={setDiff} />
 
                                 <div className="space-y-2">
                                     <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
@@ -285,7 +270,7 @@ export default function MoreRewardCalculatorPage() {
                         <HelpDisclosure title="사용법">
                             <ol className="space-y-2 text-[13px] leading-relaxed text-gray-400 break-keep">
                                 <li>1. 카테고리, 레이드, 난이도를 선택합니다.</li>
-                                <li>2. 게임에 표시된 관문별 재료 수량을 입력합니다.</li>
+                                <li>2. 관문별 더보기 재료를 확인하고 필요하면 수량과 단가를 수정합니다.</li>
                                 <li>3. 최신 시세 갱신 버튼으로 거래소 기준을 업데이트합니다.</li>
                                 <li>4. 필요 없는 재료는 클릭해서 계산에서 제외합니다.</li>
                                 <li>5. 가격 누락과 재료 필요도를 확인한 뒤 평가 차액을 비교합니다.</li>
@@ -326,17 +311,20 @@ export default function MoreRewardCalculatorPage() {
                             <div className="grid gap-4 sm:grid-cols-1 xl:grid-cols-2">
                                 {gates.map((g) => {
                                     const gateKey = `${raid}-${diff}-${g.index}`;
-                                    const calculatedItems = [...BONUS_MATERIALS, "기타 재료 합계"].map(name => {
+                                const { bonus } = raidMaterials(raid, diff, g.index);
+                                const editing = editGate === gateKey;
+                                const names = new Set([...Object.keys(bonus), ...BONUS_MATERIALS, "기타 재료 합계"]);
+                                const calculatedItems = Array.from(names).map(name => {
                                     const countKey = gateKey + "-" + name;
                                     const priceKey = "price-" + name;
                                     const other = name === "기타 재료 합계";
-                                    const unitPrice = other ? 1 : Number(values[priceKey] || marketPrices[name] || 0);
-                                    const count = Number(values[countKey] || 0);
+                                    const unitPrice = other ? 1 : Number(values[priceKey] || marketPrices[name]) || 0;
+                                    const count = Number(values[countKey] || bonus[name]) || 0;
                                     return {
                                         name, countKey, priceKey, other, count, unitPrice,
                                         itemTotalValue: unitPrice * count, isExcluded: excludedItems.has(countKey),
                                     };
-                                });
+                                }).filter(item => editing || item.name in bonus || item.count > 0);
                                 const included = calculatedItems.filter(item => item.count > 0 && !item.isExcluded);
                                 const valuation = summarizeRewardValue(included, g.bonusCost);
                                 const { totalValue } = valuation;
@@ -366,42 +354,70 @@ export default function MoreRewardCalculatorPage() {
                                                 </div>
 
                                                 <div className="text-sm font-bold text-gray-400 shrink-0">
-                                                    더보기 비용:{" "}
+                                                    더보기 비용{" "}
                                                     <span className="text-white">
                                                         {fmt(g.bonusCost)} G
                                                     </span>
                                                 </div>
                                             </div>
 
-                                            <div className="space-y-2 text-xs text-gray-400">
-                                        <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2 text-center">
-                                            <span className="text-left">재료</span><span>수량</span><span>개당 가격 (G)</span>
-                                        </div>
-                                        {calculatedItems.map(item => (
-                                            <div key={item.name} className="grid grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
-                                                <button type="button" aria-pressed={!item.isExcluded}
-                                                    onClick={() => toggleExcludeItem(gateKey, item.name)}
-                                                    className={item.isExcluded ? "text-left line-through opacity-50" : "text-left text-gray-200"}>
-                                                    {item.name}
+                                            <div className="space-y-2">
+                                            <div className="flex justify-between items-center gap-2">
+                                                <span className="text-[11px] font-bold text-gray-500">
+                                                    더보기 획득 재료 <span className="font-normal text-gray-500">(클릭 시 제외)</span>
+                                                </span>
+                                                <button type="button" aria-expanded={editGate === gateKey}
+                                                    className="text-xs text-[#A6AEFF] hover:underline"
+                                                    onClick={() => setEditGate(editGate === gateKey ? null : gateKey)}>
+                                                    {editGate === gateKey ? "완료" : "수량 · 단가 수정"}
                                                 </button>
-                                                {[item.countKey, ...(item.other ? [] : [item.priceKey])].map(key => {
-                                                    const price = key === item.priceKey;
-                                                    return <input key={key} inputMode={price ? "decimal" : "numeric"}
-                                                        aria-label={g.name + " " + item.name + (price ? " 단가" : item.other ? " 골드" : " 수량")}
-                                                        className="min-w-0 rounded bg-[var(--surface-0f1014)] p-2 text-right text-white"
-                                                        placeholder={price ? String(marketPrices[item.name] ?? "직접 입력") : "0"}
-                                                        value={values[key] ?? ""}
-                                                        onChange={event => {
-                                                            const value = event.target.value;
-                                                            if ((price ? /^\d*\.?\d*$/ : /^\d*$/).test(value)) {
-                                                                setValues(prev => ({ ...prev, [key]: value }));
-                                                            }
-                                                        }} />;
-                                                })}
-                                                {item.other && <span className="text-center">G</span>}
                                             </div>
-                                        ))}
-                                    </div>
+
+                                            <div className="bg-[var(--surface-0f1014)] rounded-lg border border-[var(--overlay-ink)]/5 p-3 space-y-2">
+                                                {calculatedItems.map(item => {
+                                                    const icon = MATERIAL_ICONS[item.name];
+                                                    return (
+                                                        <div key={item.name}>
+                                                            <button type="button" aria-pressed={!item.isExcluded}
+                                                                onClick={() => toggleExcludeItem(gateKey, item.name)}
+                                                                className={`flex w-[calc(100%+0.75rem)] justify-between items-center gap-2 text-xs p-1.5 -mx-1.5 rounded transition-colors hover:bg-[var(--overlay-ink)]/5 ${item.isExcluded ? "opacity-40 line-through" : ""}`}>
+                                                                <span className="flex items-center gap-1.5 min-w-0 text-gray-300">
+                                                                    {icon ? <Image src={icon} alt="" width={16} height={16} className="w-4 h-4 object-contain shrink-0" />
+                                                                        : <PackageOpen className="w-4 h-4 text-gray-500 shrink-0" />}
+                                                                    <span className="truncate">{item.name}</span>
+                                                                    {!item.other && <span className="text-gray-500">x{item.count.toLocaleString()}</span>}
+                                                                </span>
+                                                                <span className="text-gray-400 shrink-0">{fmt(item.itemTotalValue)} G</span>
+                                                            </button>
+                                                            {editing && (
+                                                                <div className="grid grid-cols-2 gap-2 pb-1 text-xs text-gray-400">
+                                                                    {[item.countKey, ...(item.other ? [] : [item.priceKey])].map(key => {
+                                                                        const price = key === item.priceKey;
+                                                                        const label = price ? "단가(G)" : item.other ? "합계(G)" : "수량";
+                                                                        return (
+                                                                            <label className="flex min-w-0 items-center gap-1 whitespace-nowrap" key={key}>
+                                                                                {label}
+                                                                                <input inputMode={price ? "decimal" : "numeric"}
+                                                                                    aria-label={g.name + " " + item.name + " " + label}
+                                                                                    className="w-full min-w-0 rounded bg-[var(--surface-1b222d)] p-1.5 text-right text-white"
+                                                                                    placeholder={String(price ? marketPrices[item.name] ?? 0 : bonus[item.name] ?? 0)}
+                                                                                    value={values[key] ?? ""}
+                                                                                    onChange={event => {
+                                                                                        const value = event.target.value;
+                                                                                        if ((price ? /^\d*\.?\d*$/ : /^\d*$/).test(value) && (value === "." || Number.isFinite(Number(value)))) {
+                                                                                            setValues(prev => ({ ...prev, [key]: value }));
+                                                                                        }
+                                                                                    }} />
+                                                                            </label>
+                                                                        );
+                                                                    })}
+                                                                </div>
+                                                            )}
+                                                        </div>
+                                                    );
+                                                })}
+                                            </div>
+                                        </div>
 
                                     <div
                                                 className={`mt-auto pt-3 border-t flex items-center justify-between ${isPartial ? "border-[var(--overlay-ink)]/10" : isProfitable
@@ -411,7 +427,7 @@ export default function MoreRewardCalculatorPage() {
                                             >
                                                 <div className="flex flex-col">
                                                     <span className="text-[11px] text-gray-400 font-medium">
-                                                        확인된 재료 가치: {ready ? `${fmt(totalValue)} G` : "—"}
+                                                        확인된 재료 가치 {ready ? `${fmt(totalValue)} G` : "0 G"}
                                                     </span>
 
                                                     <span
@@ -420,7 +436,7 @@ export default function MoreRewardCalculatorPage() {
                                                             : "text-red-400"
                                                             }`}
                                                     >
-                                                        {included.length ? valuation.label : "수량 확인 중 · 직접 입력"}
+                                                        {included.length ? valuation.label : "재료 수량 입력"}
                                                         {ready && valuation.missingCount === 0 && (isProfitable ? (
                                                             <TrendingUp className="w-4 h-4" />
                                                         ) : (
@@ -440,7 +456,7 @@ export default function MoreRewardCalculatorPage() {
                                                             : "text-red-400"
                                                             }`}
                                                     >
-                                                        {ready ? `${isProfitable ? "+" : ""}${fmt(netProfit)} G` : "—"}
+                                                        {ready ? `${isProfitable ? "+" : ""}${fmt(netProfit)} G` : "0 G"}
                                                     </div>
                                                 </div>
                                             </div>

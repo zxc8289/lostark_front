@@ -1,5 +1,9 @@
 "use client";
 
+import Image from "next/image";
+import { MATERIAL_ICONS, raidMaterials } from "@/app/lib/calculators/bonus-materials";
+import RaidDifficultyPicker from "@/app/components/RaidDifficultyPicker";
+
 import { difficultyTone, difficultyStyles as DIFF } from "@/app/lib/tasks/raid-display";
 import ToolMethodNote from "@/app/components/ToolMethodNote";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
@@ -9,11 +13,40 @@ import { useMemo, useState, useEffect } from "react";
 import {
     Check,
     BookOpen,
+    PackageOpen,
     Coins,
 } from "lucide-react";
 
 import { isRaidBonusAvailable, isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
 import { isWinterRaid, raidDifficultyLabel, DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
+
+function RewardList({ gold, boundGold, cost, materials = {} }: {
+    gold?: number; boundGold?: number; cost?: number;
+    materials?: Record<string, number>;
+}) {
+    const entries = cost === undefined
+        ? [["거래 가능 골드", gold ?? 0, "text-yellow-400"], ["귀속 골드", boundGold ?? 0, "text-[#7C88FF]"]] as const
+        : [["더보기 골드", cost, "text-[#FF8585]"]] as const;
+    return (
+        <div className="flex flex-wrap gap-2">
+            {entries.map(([label, value, color]) => (
+                <div key={label} className={`flex items-center gap-1.5 bg-[var(--surface-0f1014)] border px-2 py-1.5 rounded-md ${cost === undefined ? "border-[var(--overlay-ink)]/10" : "border-[#FF8585]/30"}`}>
+                    <Coins className={`w-4 h-4 drop-shadow-md ${color}`} />
+                    <span className="text-[13px] font-medium text-gray-300">{label}</span>
+                    <span className={`text-[13px] font-bold ${color}`}>{value.toLocaleString()}</span>
+                </div>
+            ))}
+            {Object.entries(materials).map(([name, amount]) => (
+                <div key={name}
+                    className="flex items-center gap-1.5 bg-[var(--surface-0f1014)] border border-[var(--overlay-ink)]/10 px-2 py-1.5 rounded-md">
+                    <Image src={MATERIAL_ICONS[name]} alt="" width={20} height={20} className="w-5 h-5 object-contain drop-shadow-md" />
+                    <span className="text-[13px] font-medium text-gray-300">{name}</span>
+                    <span className="text-[13px] font-bold text-indigo-400">x{amount.toLocaleString("ko-KR")}</span>
+                </div>
+            ))}
+        </div>
+    );
+}
 
 export default function RaidInfoPage() {
     const categories = useMemo(() => {
@@ -71,7 +104,10 @@ export default function RaidInfoPage() {
         : [];
 
     const currentDiffData = currentRaidData?.difficulty[diff];
-    const rows = currentDiffData?.gates || [];
+    const rows = (currentDiffData?.gates ?? []).map(gate => ({
+        ...gate, materials: raidMaterials(act, diff, gate.index),
+    }));
+    const totals = raidMaterials(act, diff);
 
     const getDiffLabel = (raid: string, d: DifficultyKey) => {
         return raidDifficultyLabel(raid, d);
@@ -146,26 +182,7 @@ export default function RaidInfoPage() {
                                     </div>
                                 </div>
 
-                                <div className="space-y-2">
-                                    <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
-                                        난이도
-                                    </label>
-
-                                    <div className="grid grid-cols-3 gap-2 p-1 bg-[var(--surface-121318)] rounded-lg border border-[var(--overlay-ink)]/5">
-                                        {availableDiffs.map((d) => (
-                                            <button
-                                                key={d}
-                                                onClick={() => setDiff(d)}
-                                                className={`py-2 rounded-md text-sm font-bold transition-all border ${diff === d
-                                                    ? DIFF[difficultyTone(d)].check
-                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF[difficultyTone(d)].hover}`
-                                                    }`}
-                                            >
-                                                {getDiffLabel(act, d)}
-                                            </button>
-                                        ))}
-                                    </div>
-                                </div>
+                                <RaidDifficultyPicker raid={act} options={availableDiffs} selected={diff} onSelect={setDiff} />
 
                                 <div className="space-y-2">
                                     <label className="text-xs font-bold text-gray-500 uppercase tracking-wider">
@@ -238,7 +255,7 @@ export default function RaidInfoPage() {
                                     </div>
                                 </div>
 
-                                {hasGoldReward && currentDiffData?.gold !== undefined && currentDiffData.gold > 0 && (
+                                {hasGoldReward && currentDiffData && (
                                     <div>
                                         <div className="text-xs text-gray-500">거래 가능 골드</div>
                                         <div className="text-yellow-400 font-bold text-lg flex items-center justify-end gap-1">
@@ -248,8 +265,7 @@ export default function RaidInfoPage() {
                                     </div>
                                 )}
 
-                                {hasGoldReward && currentDiffData?.boundGold !== undefined &&
-                                    currentDiffData.boundGold > 0 && (
+                                {hasGoldReward && currentDiffData && (
                                         <div>
                                             <div className="text-xs text-gray-500">귀속 골드</div>
                                             <div className="text-yellow-400 font-bold text-lg flex items-center justify-end gap-1">
@@ -271,26 +287,123 @@ export default function RaidInfoPage() {
                             </div>
                         </section>
 
-                        {hasGoldReward && currentDiffData && (
-                        <div className="overflow-x-auto bg-[var(--surface-16181d)] sm:rounded-xl border-y sm:border border-[var(--overlay-ink)]/5">
-                            <table className="w-full text-center text-xs sm:text-sm">
-                                <thead className="bg-[var(--surface-121318)] text-gray-400">
-                                    <tr>{["관문", "거래 가능", "귀속", "더보기 비용"].map(title =>
-                                        <th key={title} className="px-1 py-4 font-bold">{title}</th>)}</tr>
-                                </thead>
-                                <tbody>
-                                    {[...rows, { name: "총합", gold: currentDiffData.gold, boundGold: currentDiffData.boundGold, bonusCost: totalBonusCost }].map(row =>
-                                        <tr key={row.name} className="border-t border-[var(--overlay-ink)]/5 last:font-bold">
-                                            <th className="px-1 py-4">{row.name}</th>
-                                            <td className="text-amber-300">{row.gold.toLocaleString()} G</td>
-                                            <td className="text-blue-300">{row.boundGold.toLocaleString()} G</td>
-                                            <td className="text-[#FF8585]">{row.bonusCost.toLocaleString()} G</td>
-                                        </tr>
-                                    )}
-                                </tbody>
-                            </table>
-                        </div>
-                    )}
+                        {hasGoldReward && rows.length > 0 && (
+                            <div className="rounded-none sm:rounded-xl bg-[var(--surface-16181d)] border-y sm:border border-[var(--overlay-ink)]/5 overflow-hidden shadow-sm">
+                                <div className="hidden md:block overflow-x-auto custom-scrollbar">
+                                    <table className="w-full text-left border-collapse min-w-[700px]">
+                                        <thead>
+                                            <tr className="border-b border-[var(--overlay-ink)]/10 text-[13px] font-bold text-gray-400 bg-[var(--surface-121318)] uppercase tracking-wider">
+                                                <th className="py-4 px-5 whitespace-nowrap border-r border-[var(--overlay-ink)]/5 w-[10%] text-center">
+                                                    관문
+                                                </th>
+                                                <th className="py-4 px-5 whitespace-nowrap border-r border-[var(--overlay-ink)]/5 w-[45%] text-center text-[#7C88FF]">
+                                                    클리어 보상
+                                                </th>
+                                                <th className="py-4 px-5 whitespace-nowrap border-r border-[var(--overlay-ink)]/5 w-[45%] text-center text-[#7C88FF]">
+                                                    더보기 보상
+                                                </th>
+                                            </tr>
+                                        </thead>
+
+                                        <tbody className="text-[13.5px]">
+                                            {rows.map((row) => (
+                                                <tr
+                                                    key={row.index}
+                                                    className="transition-colors border-b border-[var(--overlay-ink)]/5 hover:bg-[var(--overlay-ink)]/[0.01]"
+                                                >
+                                                    <td className="py-5 px-5 font-bold text-gray-200 whitespace-nowrap border-r border-[var(--overlay-ink)]/5 text-center align-middle">
+                                                        {row.name}
+                                                    </td>
+
+                                                    <td className="py-5 px-5 align-top border-r border-[var(--overlay-ink)]/5">
+                                                        <RewardList gold={row.gold} boundGold={row.boundGold} materials={row.materials.clear} />
+                                                    </td>
+
+                                                    <td className="py-5 px-5 align-top">
+                                                        <RewardList cost={row.bonusCost} materials={row.materials.bonus} />
+                                                    </td>
+                                                </tr>
+                                            ))}
+
+                                            <tr className="border-t border-[var(--overlay-ink)]/5">
+                                                <td className="py-5 px-5 font-bold text-gray-200 whitespace-nowrap border-r border-[var(--overlay-ink)]/5 text-center align-middle">
+                                                    총합
+                                                </td>
+
+                                                <td className="py-5 px-5 align-top border-r border-[var(--overlay-ink)]/5">
+                                                    <RewardList gold={currentDiffData?.gold} boundGold={currentDiffData?.boundGold} materials={totals.clear} />
+                                                </td>
+
+                                                <td className="py-5 px-5 align-top">
+                                                    <RewardList cost={totalBonusCost} materials={totals.bonus} />
+                                                </td>
+                                            </tr>
+                                        </tbody>
+                                    </table>
+                                </div>
+
+                                <div className="md:hidden flex flex-col divide-y divide-[var(--overlay-ink)]/5">
+                                    {rows.map((row) => (
+                                        <div
+                                            key={row.index}
+                                            className="p-4 sm:p-5 space-y-4 hover:bg-[var(--overlay-ink)]/[0.01] transition-colors"
+                                        >
+                                            <div className="flex items-center justify-between border-b border-[var(--overlay-ink)]/5 pb-3">
+                                                <span className="font-bold text-gray-200 text-base">
+                                                    {row.name}
+                                                </span>
+                                            </div>
+
+                                            <div className="space-y-4">
+                                                <div>
+                                                    <div className="text-[12px] font-bold text-[#7C88FF] mb-2 flex items-center gap-1.5">
+                                                        <PackageOpen className="w-3.5 h-3.5" />
+                                                        클리어 보상
+                                                    </div>
+                                                    <RewardList gold={row.gold} boundGold={row.boundGold} materials={row.materials.clear} />
+                                                </div>
+
+                                                <div className="pt-2">
+                                                    <div className="text-[12px] font-bold text-[#FF8585] mb-2 flex items-center gap-1.5">
+                                                        <PackageOpen className="w-3.5 h-3.5" />
+                                                        더보기 보상
+                                                    </div>
+                                                    <RewardList cost={row.bonusCost} materials={row.materials.bonus} />
+                                                </div>
+                                            </div>
+                                        </div>
+                                    ))}
+
+                                    <div className="p-4 sm:p-5 space-y-4 border-t border-[var(--overlay-ink)]/5">
+                                        <div className="flex items-center justify-between border-b border-[var(--overlay-ink)]/5 pb-3">
+                                            <span className="font-bold text-gray-200 text-base flex items-center gap-2">
+                                                총합
+                                            </span>
+                                        </div>
+
+                                        <div className="space-y-4">
+                                            <div>
+                                                <div className="text-[12px] font-bold text-[#7C88FF] mb-2 flex items-center gap-1.5">
+                                                    <PackageOpen className="w-3.5 h-3.5" />
+                                                    총 클리어 보상
+                                                </div>
+
+                                                <RewardList gold={currentDiffData?.gold} boundGold={currentDiffData?.boundGold} materials={totals.clear} />
+                                            </div>
+
+                                            <div className="pt-2">
+                                                <div className="text-[12px] font-bold text-[#FF8585] mb-2 flex items-center gap-1.5">
+                                                    <PackageOpen className="w-3.5 h-3.5" />
+                                                    총 더보기 보상
+                                                </div>
+
+                                                <RewardList cost={totalBonusCost} materials={totals.bonus} />
+                                            </div>
+                                        </div>
+                                    </div>
+                                </div>
+                            </div>
+                        )}
 
                     <div className="mt-6 space-y-4">
                             <HelpDisclosure title="보상표 읽는 방법">

@@ -80,6 +80,7 @@
   [class~="bg-[#4752C4]"],
   [class~="bg-[#FF5252]"],
   [class~="bg-[#ff5a5a]"],
+  [class~="bg-[#F5B83D]"],
   [class~="bg-[#6D28D9]"],
   [class~="bg-indigo-600"],
   [class~="bg-indigo-500"],
@@ -95,6 +96,7 @@
 :root[data-theme="light"] [class~="from-[#10B981]"].text-white,
 :root[data-theme="light"] [class~="hover:bg-[#5B69FF]"]:hover[class~="hover:text-white"],
 :root[data-theme="light"] [class~="hover:bg-[#FF5252]"]:hover[class~="hover:text-white"],
+:root[data-theme="light"] [class~="hover:bg-[#F5B83D]"]:hover[class~="hover:text-white"],
 :root[data-theme="light"] [class~="hover:bg-[#6D28D9]"]:hover[class~="hover:text-white"],
 :root[data-theme="light"] .group:hover [class~="group-hover:bg-[#5B69FF]"][class~="group-hover:text-white"],
 :root[data-theme="light"] .group:hover [class~="group-hover:bg-[#FF5252]"][class~="group-hover:text-white"] {

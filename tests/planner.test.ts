@@ -1,0 +1,109 @@
+import test from "node:test";
+import assert from "node:assert/strict";
+import type { Db } from "mongodb";
+import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
+import { buildParties, compositionScore, fillGroup, isSupporter, tracerEffect } from "../src/app/lib/tasks/planner-auto";
+import { checkPlannerSave } from "../src/server/planner-save";
+
+const char = (name: string, ownerId = name, className = "소서리스"): PlannerCharacter =>
+    ({ name, ownerId, className, itemLevelNum: 1765, combatPower: "6,900" });
+const hard = { raidName: "세르카", difficulty: "하드" };
+const nightmare = { ...hard, difficulty: "나메" };
+const group: PlannerGroup = { ...nightmare, id: "a", groupName: "수요일", maxMembers: 4, slots: [char("A"), null, null, null] };
+const strict = { flexible: false, sort: "synergy" } as const;
+const relaxed = { flexible: true, sort: "cp" } as const;
+const healer = (id: string, owner = id) => char(id, owner, "바드");
+
+test("roster power fallback and mixed gates use the strictest threshold", () => {
+    const stats = plannerStats({ itemLevel: "1,765.00", combatPower: "0" }, "6,900.15");
+    assert.equal(stats.combatPower, "6900.15");
+    const mixed = { ...hard, gateDifficulties: { 2: "나메" as const } };
+    assert.ok(canEnter(mixed, { ...char("x"), ...stats }));
+    assert.ok(!canEnter(mixed, { ...char("x"), ...plannerStats({itemLevelNum: 1765, combatPower: "6899.99"}, "8000") }));
+    assert.ok(!canEnter(mixed, { ...char("x"), combatPower: undefined }));
+    assert.ok(!validPartySelection({ ...mixed, gateDifficulties: { 1: "동료 하드" } }));
+});
+
+test("old parties remain intact but require a valid difficulty for new assignments", () => {
+    for (const old of [{...group, difficulty: "노말"}, {...group, raidName: "지평의 성당"}]) {
+        assert.ok(groupWarning(old));
+        assert.equal(validatePlanner([old], [old]), "");
+        assert.ok(validatePlanner([old]));
+        assert.ok(validatePlanner([{...old, slots: [char("B"),null,null,null]}], [old]));
+    }
+    const weak = { ...char("약함"), combatPower: "4400" };
+    const slots = [weak, null, null, null, char("가능")];
+    const { kept, removed } = reassignSlots(nightmare, slots, []);
+    assert.deepEqual(removed, [weak]);
+    assert.equal(kept[0]?.name, "가능");
+    assert.equal(slots[0], weak);
+    assert.ok(validatePlanner([{...group, slots:[weak,null,null,null]}], [{...group, ...hard, slots:[weak,null,null,null]}]));
+});
+
+test("bulk checks never change a companion, disabled or differently configured task", () => {
+    const task = { enabled:true, difficulty:"하드" as const, gates:[1], isGold:true, legacyGates:[1,2] };
+    for (const other of [{...task, difficulty:"동료 하드" as const}, {...task, enabled:false}, {...task, gateDifficulties:{2:"마스터" as const}}]) {
+        assert.ok(!matchesTask(hard, other));
+        assert.equal(checkedTask(hard, other, 2, true), other);
+    }
+    assert.equal(checkedTask(hard, undefined, 2, true), undefined);
+    assert.ok(pendingTask(hard, task));
+    const done = checkedTask(hard, task, 2, true);
+    assert.deepEqual(done, {...task, gates:[1,2]});
+    assert.ok(!pendingTask(hard, done));
+    assert.deepEqual(checkedTask(hard, done, 1, false), {...task, gates:[]});
+    assert.deepEqual(task.gates, [1]);
+});
+
+test("smart fill handles displaced supports, repeated classes and flexible seats", () => {
+    const pool = ["A","B","C","D"].map(n => char(n));
+    const slots = fillGroup([healer("S"),null,null,null], pool, strict);
+    assert.equal(slots.filter(Boolean).length, 4);
+    assert.equal(slots[3]?.className, "소서리스");
+    assert.equal(fillGroup(Array(4).fill(null), pool, strict).filter(Boolean).length, 3);
+    assert.equal(fillGroup(Array(4).fill(null), pool, relaxed).filter(Boolean).length, 4);
+    const filled = fillGroup([char("A"),null,null,null], [char("alt","A"),healer("S"),char("D")], strict);
+    assert.equal(filled[3]?.name, "S");
+    assert.ok(!filled.some(c => c?.name === "alt"));
+});
+
+test("new groups distribute scarce roles and alts before enforcing minimum size", () => {
+    const pool = [char("A"),char("B"),char("C"),char("D"),char("D2","D"),healer("S"),healer("S2","S"),char("C2","C")];
+    const parties = buildParties(pool, 4, 8, strict);
+    assert.equal(parties.length, 2);
+    for (const party of parties) {
+        assert.equal(new Set(party.map(c => c?.ownerId)).size, 4);
+        assert.ok(isSupporter(party[3]!));
+    }
+    const six = Array.from("ABCDEF", n => char(n));
+    assert.deepEqual(buildParties(six,4,3,relaxed).map(g => g.filter(Boolean).length), [3,3]);
+    assert.equal(buildParties(six,4,4,strict).length, 0);
+    assert.equal(buildParties([...six, healer("G"), healer("H")],8,4,strict)[0].filter(Boolean).length, 8);
+});
+
+test("role and synergy lookup uses learned styles and selected tracer effects", () => {
+    assert.equal(isSupporter(healer("A")), true);
+    assert.equal(isSupporter({...healer("A"), styleName:"진실된 용맹"}), false);
+    assert.equal(isSupporter({...char("x"), jobEngraving:"축복의 오라"}), true);
+    assert.equal(tracerEffect([{Level:10, Tripods:[{IsSelected:false, Tooltip:"치명타 저항 9% 감소"},
+        {IsSelected:true, Tooltip:"자신 및 파티원에게 받는 피해가 <b>6%</b> 증가한다."}]}]), "피증");
+    assert.ok(compositionScore(char("A","A","블레이드"),[],strict) > 0);
+    assert.ok(compositionScore(char("A","A","워로드"),[char("B","B","블레이드")],strict) > 0);
+});
+
+test("both planner endpoints reject fabricated power and duplicate guest assignments", async () => {
+    const state = { summary:{roster:[{name:"A", itemLevelNum:1765, combatPower:"0"}]}, prefsByChar:{A:{manualCombatPower:"5000"}} };
+    const rows: Record<string,unknown[]> = {
+        party_members:[{user_id:"A"}], raid_task_state:[{user_id:"A", state_json:JSON.stringify(state)}],
+        characters:[{name:"G", data:{roster:[{name:"G",itemLevelNum:1765,combatPower:"6800"}]}}],
+    };
+    const db = {collection:(name:string) => ({find:()=>({toArray:async()=>rows[name]}),findOne:async()=>({})})} as unknown as Db;
+    for (const temporary of [true,false]) {
+        assert.equal((await checkPlannerSave(db, 1, "A", [structuredClone(group)], temporary))?.status,400);
+        const guest = {...char("G"),isGuest:true,ownerName:"G"};
+        assert.equal((await checkPlannerSave(db,1,"A",[{...group,slots:[guest,null,null,null]}],temporary))?.status,400);
+        assert.equal(await checkPlannerSave(db,1,"A",[{...structuredClone(group), ...hard}],temporary),null);
+        assert.equal((await checkPlannerSave(db,1,"unknown",[],temporary))?.status,403);
+    }
+    assert.ok(validatePlanner([group], [], [{...group,id:"b",slots:[{...char("A"),isGuest:true},null,null,null]}]));
+});

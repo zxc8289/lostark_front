@@ -7,13 +7,13 @@ export function difficultyTone(key: string): "하드" | "마스터" | "나메" |
     return key === "싱글" ? "싱글" : "노말";
 }
 
-const masterCheck = "bg-[#F5B83D] text-[#291B05] border-[#F5B83D]";
+const masterCheck = "bg-[#F5B83D] text-white border-[#F5B83D]";
 export const masterStyle = {
     check: masterCheck,
     active: masterCheck,
     badge: "bg-[#F5B83D]/15 text-[var(--raid-master-text)]",
     idle: "bg-[#F5B83D]/10 text-[var(--raid-master-text)] border-[#F5B83D]/70",
-    hover: "hover:bg-[#F5B83D] hover:text-[#291B05]",
+    hover: "hover:bg-[#F5B83D] hover:text-white",
     shadow: "shadow-[0_0_15px_rgba(245,184,61,0.3)]",
 } as const;
 

@@ -1,3 +1,4 @@
+import { tracerEffect } from "@/app/lib/tasks/planner-auto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { headers } from "next/headers";
@@ -29,6 +30,8 @@ type RosterCharacter = {
     image?: string;
     combatPower?: string;
     jobEngraving?: string; // 🔥 추가
+    styleName?: string;
+    synergy?: string;
     profileUrl?: string;
 };
 
@@ -63,7 +66,7 @@ async function fetchCharacterProfile(charName: string, keys: string[]) {
         const data = await res.json();
 
         const profile = data?.ArmoryProfile;
-        if (!profile || profile.CombatPower == null) return null;
+        if (!profile) return null;
         const arkPassive = data?.ArkPassive;
         const style = Array.isArray(arkPassive?.Styles)
             ? arkPassive.Styles.find((s: { IsLearned?: boolean }) => s?.IsLearned === true)?.Name
@@ -71,9 +74,11 @@ async function fetchCharacterProfile(charName: string, keys: string[]) {
 
 
         return {
-            combatPower: String(profile?.CombatPower || "0"),
+            combatPower: profile.CombatPower == null ? undefined : String(profile.CombatPower),
             image: profile?.CharacterImage || undefined,
             guild: profile?.GuildName || undefined,
+            synergy: profile.CharacterClassName === "트레이서" ? tracerEffect(data.ArmorySkills) : undefined,
+            styleName: typeof style === "string" ? style : undefined,
             jobEngraving: [arkPassive?.Title, style].find(v => typeof v === "string" && v.trim()),
         };
     } catch (error) {
@@ -116,7 +121,7 @@ export async function GET(
             const lastUpdate = new Date(dbCharacter.updatedAt);
             const diffMinutes = (Date.now() - lastUpdate.getTime()) / (1000 * 60);
 
-            if (dbCharacter.schemaVersion === 3 && diffMinutes < CACHE_MINUTES) {
+            if (dbCharacter.schemaVersion === 4 && diffMinutes < CACHE_MINUTES) {
                 console.log(`✅ [Cache Hit] DB 데이터 반환`);
                 return NextResponse.json({ ...dbCharacter.data, source: `Cache` }, { status: 200 });
             }
@@ -162,6 +167,8 @@ export async function GET(
             if (profile) {
                 charData.combatPower = profile.combatPower;
                 charData.image = profile.image;
+                charData.styleName = profile.styleName;
+                charData.synergy = profile.synergy;
                 charData.jobEngraving = profile.jobEngraving; // 🔥 여기에 데이터를 넣어줘야 합니다!
                 (charData as any)._tempGuild = profile.guild;
             }
@@ -189,11 +196,13 @@ export async function GET(
 
         // 일부 프로필만 조회된 결과로 정상 캐시를 덮어쓰지 않는다.
         if (roster.some(c => c.combatPower === undefined)) {
+            const plannerRoster = roster.map(({ name, itemLevelNum, combatPower }) => ({ name, itemLevelNum, combatPower }));
+            await collection.updateOne({ name: nickname }, { $set: { plannerRoster } }, { upsert: true });
             return NextResponse.json(resultData, { status: 200 });
         }
         await collection.updateOne(
             { name: nickname },
-            { $set: { name: nickname, data: resultData, schemaVersion: 3, updatedAt: new Date() } },
+            { $set: { name: nickname, data: resultData, schemaVersion: 4, updatedAt: new Date() }, $unset: { plannerRoster: "" } },
             { upsert: true }
         );
 

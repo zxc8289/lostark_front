@@ -1,5 +1,6 @@
     // src/app/party-tasks/demo/page.tsx
     "use client";
+import { checkedTask, getRaidMaxMembers } from "@/app/lib/tasks/planner";
 import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
 
 import RaidPriority from "@/app/components/tasks/RaidPriority";
@@ -83,19 +84,19 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
     const DISCORD_BOT_INVITE_URL = "https://discord.com/oauth2/authorize?client_id=1500722739986829452&permissions=84992&scope=bot%20applications.commands";
 
     const MOCK_ROSTER_ME = [
-        { name: "데모캐릭_본캐", itemLevel: "1780.00", itemLevelNum: 1780, serverName: "루페온", className: "워로드" },
-        { name: "데모캐릭_부캐1", itemLevel: "1770.00", itemLevelNum: 1770, serverName: "루페온", className: "소서리스" },
-        { name: "데모캐릭_부캐2", itemLevel: "1760.00", itemLevelNum: 1760, serverName: "루페온", className: "바드" },
+        { name: "데모캐릭_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9200", serverName: "루페온", className: "워로드" },
+        { name: "데모캐릭_부캐1", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6500", serverName: "루페온", className: "소서리스" },
+        { name: "데모캐릭_부캐2", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "5000", serverName: "루페온", className: "바드" },
     ] as unknown as RosterCharacter[];
 
     const MOCK_ROSTER_OTHER_A = [
-        { name: "파티원A_본캐", itemLevel: "1770.00", itemLevelNum: 1770, serverName: "실리안", className: "건슬링어" },
-        { name: "파티원A_부캐", itemLevel: "1760.00", itemLevelNum: 1760, serverName: "실리안", className: "기상술사" },
+        { name: "파티원A_본캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6200", serverName: "실리안", className: "건슬링어" },
+        { name: "파티원A_부캐", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "4800", serverName: "실리안", className: "기상술사" },
     ] as unknown as RosterCharacter[];
 
     const MOCK_ROSTER_OTHER_B = [
-        { name: "파티원B_본캐", itemLevel: "1780.00", itemLevelNum: 1780, serverName: "카마인", className: "블레이드" },
-        { name: "파티원B_부캐", itemLevel: "1770.00", itemLevelNum: 1770, serverName: "카마인", className: "버서커" },
+        { name: "파티원B_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9010", serverName: "카마인", className: "블레이드" },
+        { name: "파티원B_부캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6700", serverName: "카마인", className: "버서커" },
     ] as unknown as RosterCharacter[];
 
     const MOCK_PREFS_ME: Record<string, CharacterTaskPrefs> = {
@@ -285,7 +286,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
     }
 
     function getDemoMaxMembers(raidName: string) {
-        return (raidInformation[raidName] as any)?.maxMembers ?? 8;
+        return getRaidMaxMembers(raidName);
     }
 
     function makeDemoGroup(
@@ -312,7 +313,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
 
     const DEMO_FIXED_RAID = getDemoRaid(MOCK_PARTY_TASKS[0], 0, 0);
     const DEMO_TEMP_RAID = getDemoRaid(MOCK_PARTY_TASKS[0], 0, 1);
-    const DEMO_BEHEMOTH_RAID = getDemoRaid(MOCK_PARTY_TASKS[2], 0, 0);
+    const DEMO_CHURCH_RAID = getDemoRaid(MOCK_PARTY_TASKS[2], 0, 2);
 
     const DEMO_FIXED_GROUPS: RaidGroup[] = [
         makeDemoGroup(
@@ -329,12 +330,12 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
             "demo-temp-main",
             DEMO_TEMP_RAID.raidName,
             DEMO_TEMP_RAID.difficulty,
-            [getDemoSlot(MOCK_PARTY_TASKS[0], 0), getDemoSlot(MOCK_PARTY_TASKS[1], 0)]
+            [getDemoSlot(MOCK_PARTY_TASKS[0], 0), getDemoSlot(MOCK_PARTY_TASKS[2], 0)]
         ),
         makeDemoGroup(
             "demo-temp-sub",
-            DEMO_BEHEMOTH_RAID.raidName,
-            DEMO_BEHEMOTH_RAID.difficulty,
+            DEMO_CHURCH_RAID.raidName,
+            DEMO_CHURCH_RAID.difficulty,
             [getDemoSlot(MOCK_PARTY_TASKS[2], 0)]
         ),
     ];
@@ -792,7 +793,9 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                         ...m.prefsByChar,
                         [charName]: {
                             ...curPrefsForChar,
-                            raids: { ...curPrefsForChar.raids, [raidName]: { ...curRaidPref, ...(difficulty ? { difficulty: difficulty as import("@/server/data/raids").DifficultyKey, gateDifficulties: gateDifficulties ?? {} } : {}), gates: nextGates } }
+                            raids: { ...curPrefsForChar.raids, [raidName]: difficulty && targetState !== undefined
+                            ? checkedTask({ raidName, difficulty, gateDifficulties }, curRaidPref, gate, targetState) ?? curRaidPref
+                            : { ...curRaidPref, gates: nextGates } }
                         }
                     }
                 };
