@@ -1,5 +1,6 @@
 "use client";
 
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
 import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import Link from "next/link";
@@ -15,10 +16,10 @@ import {
     TrendingUp,
     TrendingDown,
     RefreshCw,
-    ArrowRightLeft,
+
 } from "lucide-react";
 import Image from "next/image";
-import { DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
+import { raidDifficultyLabel, DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
 
 const REWARD_ICONS: Record<string, string> = {
     "정제된 파괴강석": "/icons/materials/refined-destruction-stone.png",
@@ -80,52 +81,6 @@ const BONUS_RAIDS = Object.keys(raidInformation).filter((raidName) => isRaidBonu
 const CATEGORIES = Array.from(new Set(BONUS_RAIDS.map((raidName) => raidInformation[raidName].kind)));
 const INITIAL_RAID = BONUS_RAIDS.includes("1막-에기르") ? "1막-에기르" : (BONUS_RAIDS[0] ?? "");
 
-type ConvTier = "NONE" | "T4_LOWER" | "T4_UPPER";
-
-const CONV_TIERS: { value: ConvTier; label: string; icons: string[] }[] = [
-    {
-        value: "T4_LOWER",
-        label: "T4 일반",
-        icons: ["운명의 파괴석", "운명의 수호석", "운명의 돌파석"],
-    },
-    {
-        value: "T4_UPPER",
-        label: "T4 상급",
-        icons: ["운명의 파괴석 결정", "운명의 수호석 결정", "위대한 운명의 돌파석"],
-    },
-];
-
-const CONVERSION_RATES: Record<
-    string,
-    Partial<Record<ConvTier, { target: string; div: number }>>
-> = {
-    "찬란한 명예의 돌파석": {
-        T4_LOWER: { target: "운명의 돌파석", div: 5 },
-        T4_UPPER: { target: "위대한 운명의 돌파석", div: 25 },
-    },
-    찬명돌: {
-        T4_LOWER: { target: "운명의 돌파석", div: 5 },
-        T4_UPPER: { target: "위대한 운명의 돌파석", div: 25 },
-    },
-    "운명의 돌파석": {
-        T4_UPPER: { target: "위대한 운명의 돌파석", div: 5 },
-    },
-    "정제된 파괴강석": {
-        T4_LOWER: { target: "운명의 파괴석", div: 5 },
-        T4_UPPER: { target: "운명의 파괴석 결정", div: 25 },
-    },
-    "운명의 파괴석": {
-        T4_UPPER: { target: "운명의 파괴석 결정", div: 5 },
-    },
-    "정제된 수호강석": {
-        T4_LOWER: { target: "운명의 수호석", div: 5 },
-        T4_UPPER: { target: "운명의 수호석 결정", div: 25 },
-    },
-    "운명의 수호석": {
-        T4_UPPER: { target: "운명의 수호석 결정", div: 5 },
-    },
-};
-
 const parseRewards = (rewardStr: string) => {
     const items = rewardStr.split(",").map((s) => s.trim());
 
@@ -158,7 +113,7 @@ export default function MoreRewardCalculatorPage() {
     const [excludedItems, setExcludedItems] = useState<Set<string>>(new Set());
     const [isMounted, setIsMounted] = useState(false);
 
-    const [convTier, setConvTier] = useState<ConvTier>("NONE");
+
 
     const availableRaids = useMemo(
         () =>
@@ -232,12 +187,12 @@ export default function MoreRewardCalculatorPage() {
             }
 
             const data = await response.json();
-            const validPrices = Object.fromEntries(Object.entries(data).filter(([, value]) => typeof value === "number" && Number.isFinite(value) && value > 0)) as Record<string, number>;
+            const validPrices = Object.fromEntries(Object.entries(data.prices ?? {}).filter(([, value]) => typeof value === "number" && Number.isFinite(value) && value > 0)) as Record<string, number>;
             if (!Object.keys(validPrices).length) throw new Error("조회된 가격 없음");
             setMarketPrices(validPrices);
-            const at = response.headers.get("X-Loacheck-Cache-At");
+            const at = data.updatedAt;
             setPriceUpdatedAt(at && Number.isFinite(Date.parse(at)) ? at : null);
-            setPriceStatus(response.headers.get("X-Loacheck-Cache") === "STALE" ? "최신 조회 실패로 이전 캐시를 표시합니다." : "조회된 재료 가격을 반영했습니다. 가격 없는 재료는 평가에서 빠집니다.");
+            setPriceStatus("조회된 재료 가격을 반영했습니다. 가격 없는 재료는 평가에서 빠집니다.");
         } catch (error) {
             console.error(error);
             setPriceStatus("시세 조회에 실패했습니다. 표시된 가격이 있다면 이전 조회값입니다. 다시 갱신해 주세요.");
@@ -250,14 +205,8 @@ export default function MoreRewardCalculatorPage() {
         fetchMarketPrices();
     }, []);
 
-    const getDiffLabel = (r: string, d: DifficultyKey) => {
-        if (r === "지평의 성당") {
-            if (d === "노말") return "1단계";
-            if (d === "하드") return "2단계";
-            if (d === "나메") return "3단계";
-        }
-
-        return d;
+    const getDiffLabel = (raid: string, d: DifficultyKey) => {
+        return raidDifficultyLabel(raid, d);
     };
 
     useEffect(() => {
@@ -363,8 +312,8 @@ export default function MoreRewardCalculatorPage() {
                                                 key={d}
                                                 onClick={() => setDiff(d)}
                                                 className={`py-2 rounded-md text-sm font-bold transition-all border ${diff === d
-                                                    ? DIFF_STYLE[d]?.check
-                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF_STYLE[d]?.hover}`
+                                                    ? DIFF_STYLE[difficultyTone(d)]?.check
+                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF_STYLE[difficultyTone(d)]?.hover}`
                                                     }`}
                                             >
                                                 {getDiffLabel(raid, d)}
@@ -435,69 +384,8 @@ export default function MoreRewardCalculatorPage() {
                                 </button>
                             </div>
 
-                            <div className="flex flex-col xl:flex-row items-start xl:items-center justify-between bg-[var(--surface-16181d)] rounded-none sm:rounded-xl border-y sm:border border-[var(--overlay-ink)]/5 p-4 sm:px-5 shadow-sm gap-4">
-                                <div className="space-y-1">
-                                    <div className="flex items-center gap-2">
-                                        <ArrowRightLeft className="w-4 h-4 text-[#5B69FF]" />
-                                        <span className="font-semibold text-gray-200">
-                                            상위 재료 환산 가치 적용
-                                        </span>
-                                    </div>
-
-                                    <p className="text-xs text-gray-400 break-keep">
-                                        하위 재료를 상위 재료 가치로 비교하고 싶을 때 사용합니다.
-                                        같은 버튼을 다시 누르면 환산이 해제됩니다.
-                                    </p>
-                                </div>
-
-                                <div className="flex items-center p-1.5 gap-2 bg-[var(--surface-121318)] rounded-lg border border-[var(--overlay-ink)]/5 w-full xl:w-auto overflow-x-auto overflow-y-hidden scrollbar-hide">
-                                    {CONV_TIERS.map((ct, idx) => (
-                                        <React.Fragment key={ct.value}>
-                                            <button
-                                                onClick={() =>
-                                                    setConvTier((prev) =>
-                                                        prev === ct.value ? "NONE" : ct.value
-                                                    )
-                                                }
-                                                title={`${ct.label} (다시 클릭 시 변환 취소)`}
-                                                className={`flex items-center justify-center min-h-[44px] flex-1 xl:flex-none px-4 py-2 rounded-md transition-all border ${convTier === ct.value
-                                                    ? "bg-[#5B69FF]/10 border-[#5B69FF]/50 shadow-sm"
-                                                    : "border-transparent hover:bg-[var(--overlay-ink)]/5"
-                                                    }`}
-                                            >
-                                                <div className="flex items-center gap-1.5 sm:gap-2">
-                                                    {ct.icons.map((iconName, i) =>
-                                                        REWARD_ICONS[iconName] ? (
-                                                            <div
-                                                                key={i}
-                                                                className="relative w-6 h-6 sm:w-7 sm:h-7"
-                                                            >
-                                                                <Image
-                                                                    src={REWARD_ICONS[iconName]}
-                                                                    alt={iconName}
-                                                                    fill
-                                                                    sizes="(max-width: 768px) 24px, 28px"
-                                                                    className={`object-contain transition-all duration-200 ${convTier === ct.value
-                                                                        ? "drop-shadow-md"
-                                                                        : "opacity-50 grayscale hover:grayscale-0 hover:opacity-80"
-                                                                        }`}
-                                                                />
-                                                            </div>
-                                                        ) : null
-                                                    )}
-                                                </div>
-                                            </button>
-
-                                            {idx === 0 && (
-                                                <div className="w-px h-8 bg-[var(--overlay-ink)]/10 mx-1 shrink-0" />
-                                            )}
-                                        </React.Fragment>
-                                    ))}
-                                </div>
                             </div>
-                        </div>
-
-                        {gates.length > 0 ? (
+                        {raidInformation[raid]?.difficulty[diff]?.pending ? <ManualBonus key={raid + diff} /> : gates.length > 0 ? (
                             <div className="grid gap-4 sm:grid-cols-1 xl:grid-cols-2">
                                 {gates.map((g) => {
                                     const gateKey = `${raid}-${diff}-${g.index}`;
@@ -509,23 +397,10 @@ export default function MoreRewardCalculatorPage() {
                                         const originalName = item.name;
                                         const originalCount = item.count;
 
-                                        let convName = item.name;
-                                        let convCount = item.count;
-                                        let isConverted = false;
-
-                                        if (
-                                            convTier !== "NONE" &&
-                                            CONVERSION_RATES[originalName]?.[convTier]
-                                        ) {
-                                            const rule =
-                                                CONVERSION_RATES[originalName][convTier]!;
-
-                                            convName = rule.target;
-                                            convCount = Number((item.count / rule.div).toFixed(2));
-                                            isConverted = true;
-                                        }
-
-                                        const unitPrice = marketPrices[convName] || 0;
+                                        const convName = item.name;
+                                            const convCount = item.count;
+                                            const isConverted = false;
+                                            const unitPrice = marketPrices[convName] || 0;
                                         const itemTotalValue = unitPrice * convCount;
 
                                         const isExcluded = excludedItems.has(
@@ -563,7 +438,7 @@ export default function MoreRewardCalculatorPage() {
                                             <div className="flex items-center justify-between border-b border-[var(--overlay-ink)]/5 pb-3 gap-3">
                                                 <div className="flex items-center gap-2 min-w-0">
                                                     <div
-                                                        className={`px-2 py-1 rounded-md text-[11px] font-bold shrink-0 ${DIFF_STYLE[diff]?.badge}`}
+                                                        className={`px-2 py-1 rounded-md text-[11px] font-bold shrink-0 ${DIFF_STYLE[difficultyTone(diff)]?.badge}`}
                                                     >
                                                         {getDiffLabel(raid, diff)}
                                                     </div>
@@ -730,14 +605,28 @@ export default function MoreRewardCalculatorPage() {
                             <p>확인된 재료의 수량 × 개당 단가를 합한 뒤 더보기 기본 비용을 뺍니다. 귀속 재료를 직접 사용할 때의 구매 대체 가치이며, 지갑에 들어오는 순수익이 아닙니다.</p>
                             <p>가격 미확인은 거래 불가능하다는 뜻이 아닙니다. 조회 누락·매물 없음·평가 대상 밖일 수 있습니다. 일부 재료만 평가한 값이 음수여도 나머지 보상을 포함한 손해를 확정할 수 없습니다. 쐐기돌·코어 등 성장 보상은 별도로 판단하세요.</p>
                             <p>재료를 누르면 평가에서 제외하거나 포함할 수 있습니다. 주차 캐릭터나 파편이 충분한 캐릭터는 실제 사용할 재료만 남기세요. 제외 설정은 현재 브라우저에 저장됩니다.</p>
-                            <p>상위 재료 환산은 교환 비율을 단순 적용한 평가입니다. 실제 교환 가능한 정수 수량과 잔여 재료는 게임에서 확인하세요. 무료·할인 더보기는 자동 반영하지 않으므로 게임의 실제 결제 금액을 우선합니다.</p>
-                            <Link className="inline-block text-[#A6AEFF] hover:underline" href="/articles/more-reward-efficiency">에기르 노말: 성장·주차 캐릭터별 계산 사례 →</Link>
+                            <Link className="inline-block text-[#A6AEFF] hover:underline" href="/articles/more-reward-efficiency">에기르 노말 성장·주차 캐릭터별 계산 사례 →</Link>
                         </HelpDisclosure>
                         <ToolMethodNote tool="more-reward" className="" />
-                        <RaidDataStatus raid={raid} difficulty={diff} />
+                        {!raidInformation[raid]?.difficulty[diff]?.pending && <RaidDataStatus raid={raid} difficulty={diff} />}
                     </div>
                 </div>
             </div>
         </div>
     );
+}
+
+function ManualBonus() {
+    const [value, setValue] = useState("");
+    const [cost, setCost] = useState("");
+    return <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5">
+        <h2 className="font-bold">관문별 더보기 직접 계산</h2>
+        <div className="grid grid-cols-2 gap-3 text-sm">
+            <label>재료 합계 (G)<input inputMode="numeric" className="mt-2 w-full rounded bg-[var(--surface-0f1014)] p-3"
+                value={value} onChange={e => setValue(e.target.value.replace(/\D/g, ""))}/></label>
+            <label>더보기 비용 (G)<input inputMode="numeric" className="mt-2 w-full rounded bg-[var(--surface-0f1014)] p-3"
+                value={cost} onChange={e => setCost(e.target.value.replace(/\D/g, ""))}/></label>
+        </div>
+        {value && cost && <p aria-live="polite">비용 차감 후 가치 {(Number(value)-Number(cost)).toLocaleString()} G</p>}
+    </section>;
 }

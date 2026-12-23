@@ -74,9 +74,6 @@ export default function AuctionCalculatorPage() {
                         <h1 className="text-2xl sm:text-3xl font-bold text-white tracking-tight">
                             경매 분배 계산기
                         </h1>
-                        <p className="text-sm text-gray-400 max-w-2xl leading-relaxed break-keep">
-                            거래소 시세를 바탕으로 파티 인원에 맞는 입찰 적정가를 계산하고 내 순수익을 분석합니다.
-                        </p>
                     </div>
                 </div>
 

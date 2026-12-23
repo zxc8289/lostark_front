@@ -4,7 +4,7 @@ export const EVIDENCE_REVIEWED_AT = "2026-10-18";
 export const officialSources = {
   raids: { title: "공식 카제로스 레이드 가이드", href: "https://lostark.game.onstove.com/GameGuide/Pages/카제로스%20레이드", scope: "노말·하드 입장 레벨, 관문 수, 관문 저장 규칙. 관문별 골드·재료 수량의 근거는 아닙니다." },
   gold: { title: "공식 콘텐츠 현황·골드 획득 규칙", href: "https://lostark.game.onstove.com/GameGuide/Pages/콘텐츠%20현황%20확인", scope: "골드 획득 캐릭터 지정, 엔드 콘텐츠 보상 횟수와 관문 진행 규칙. 개별 레이드 보상 금액은 운영자가 인게임에서 직접 확인해 정리합니다." },
-  gems: { title: "공식 보석 가이드", href: "https://lostark.game.onstove.com/GameGuide/Pages/보석", scope: "동일 레벨 보석 3개 합성, 무작위 결과와 T4 사용 조건. 경매장 가격이나 타입별 확률을 검증하는 자료는 아닙니다." },
+  gems: { title: "공식 보석 가이드", href: "https://lostark.game.onstove.com/GameGuide/Pages/보석", scope: "2부 광휘·성휘 보석 합성 규칙. 시세는 거래소 조회 또는 직접 입력값입니다." },
 } as const;
 
 // 2026-10-18에 공식 가이드의 표에서 대조한 범위만 기록합니다.

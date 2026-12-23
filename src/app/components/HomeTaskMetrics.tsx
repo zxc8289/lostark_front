@@ -13,7 +13,7 @@ export default function HomeTaskMetrics({ progress, remainingGold, remainingBoun
                     <div className="text-[10px] font-bold uppercase tracking-widest text-gray-500">Weekly Progress</div>
                     <div className="text-sm font-medium text-gray-400">이번 주 진행도</div>
                 </div>
-                <div className="text-2xl font-black leading-none tracking-tighter text-[#5B69FF]">{progress}%</div>
+                <div className="text-2xl font-black leading-none tracking-tighter text-[#5B69FF]">{progress + "%"}</div>
             </div>
             <div role="progressbar" aria-label="이번 주 골드 보상 진행도" aria-valuemin={0} aria-valuemax={100} aria-valuenow={progress} className="h-2 w-full overflow-hidden rounded-full border border-[var(--overlay-ink)]/5 bg-[var(--overlay-ink)]/5">
                 <div className="h-full bg-[#5B69FF] transition-all duration-1000 ease-out" style={{ width: `${progress}%` }} />

@@ -38,14 +38,14 @@ type Props = {
     taskColumns: string[];
     tasksByChar: GeneralTasksData;
     prefsByChar: Record<string, CharacterTaskPrefs>;
-    onToggleTask: (charName: string, taskName: string, runIndex: number) => void;
+    onToggleTask: (charName: string, taskName: string) => void;
     onOpenMemo: (charName: string, currentMemo: string) => void;
     onEdit: (character: RosterCharacter) => void;
     isDragEnabled?: boolean;
     rosterOrder?: string[];
     onReorderRoster?: (newOrder: string[]) => void;
     onReorderTasks?: (newOrder: string[]) => void;
-    onUpdateRestGauge?: (charName: string, taskName: string, newGauge: number) => void; // 🔥 휴식 게이지 직접 수정 함수
+    onUpdateRestGauge?: (charName: string, taskName: string) => void; // 🔥 휴식 게이지 직접 수정 함수
 };
 
 const CHAR_COL_WIDTH = "w-[140px] sm:w-[210px] min-w-[120px] sm:min-w-[180px]";
@@ -129,6 +129,7 @@ function SortableCharacterRow({
 
                 const status = getTaskDisplayStatus(taskName, tasks?.[taskName]);
                 const hasRestGauge = status.hasRestGauge;
+                const isChecked = status.completedRuns > 0;
 
                 return (
                     <td
@@ -138,63 +139,51 @@ function SortableCharacterRow({
                         <div className="relative w-full h-full">
                             {/* 체크박스: 셀의 가로/세로 정중앙 고정 */}
                             <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 w-full max-w-[100px] sm:max-w-[140px]">
-                                {Array.from({ length: status.maxRuns }).map((_, idx) => {
-                                    const isChecked = idx < status.completedRuns;
-
-                                    return (
-                                        <button
-                                            key={idx}
-                                            type="button"
-                                            aria-pressed={isChecked}
-                                            onClick={() => onToggleTask(char.name, taskName, idx)}
-                                            className={[
-                                                "general-task-check w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold border transition-all duration-150 relative hover:scale-[1.1]",
-                                                isChecked
-                                                    ? "bg-[#5B69FF] text-white border-transparent"
-                                                    : "bg-[var(--overlay-ink)]/5 text-white/30 border-[var(--overlay-ink)]/20 hover:border-[var(--overlay-ink)]/40 hover:bg-[var(--overlay-ink)]/10"
-                                            ].join(" ")}
+                                <button
+                                    type="button"
+                                    aria-pressed={isChecked}
+                                    aria-label={char.name + " " + taskName}
+                                    onClick={() => onToggleTask(char.name, taskName)}
+                                    className={[
+                                        "general-task-check w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold border transition-all duration-150 relative hover:scale-[1.1]",
+                                        isChecked
+                                            ? "bg-[#5B69FF] text-white border-transparent"
+                                            : "bg-[var(--overlay-ink)]/5 text-white/30 border-[var(--overlay-ink)]/20 hover:border-[var(--overlay-ink)]/40 hover:bg-[var(--overlay-ink)]/10"
+                                    ].join(" ")}
+                                >
+                                    {isChecked && (
+                                        <svg
+                                            viewBox="0 0 20 20"
+                                            className="h-3 w-3 sm:h-4 sm:w-4"
+                                            fill="none"
+                                            stroke="currentColor"
+                                            strokeWidth={2}
                                         >
-                                            {isChecked && (
-                                                <svg
-                                                    viewBox="0 0 20 20"
-                                                    className="h-3 w-3 sm:h-4 sm:w-4"
-                                                    fill="none"
-                                                    stroke="currentColor"
-                                                    strokeWidth={2}
-                                                >
-                                                    <path
-                                                        d="M5 10l3 3 7-7"
-                                                        strokeLinecap="round"
-                                                        strokeLinejoin="round"
-                                                    />
-                                                </svg>
-                                            )}
-                                        </button>
-                                    );
-                                })}
+                                            <path
+                                                d="M5 10l3 3 7-7"
+                                                strokeLinecap="round"
+                                                strokeLinejoin="round"
+                                            />
+                                        </svg>
+                                    )}
+                                </button>
                             </div>
 
                             {/* 게이지바: 체크박스 중앙 기준 아래 고정, 공간 차지 X */}
                             {hasRestGauge && (
-                                <div
+                                <button
+                                    type="button"
                                     className="absolute left-1/2 top-1/2 -translate-x-1/2 translate-y-[17px] sm:translate-y-[20px] flex flex-col items-end gap-[2px] sm:gap-[3px] cursor-pointer hover:bg-[var(--overlay-ink)]/5 px-1 py-0.5 rounded-md transition-colors"
-                                    onClick={(e) => {
-                                        e.stopPropagation();
-
-                                        if (onUpdateRestGauge) {
-                                            let next = status.restGauge + 20;
-                                            if (next > 200) next = 0;
-                                            onUpdateRestGauge(char.name, taskName, next);
-                                        }
-                                    }}
+                                    onClick={() => onUpdateRestGauge?.(char.name, taskName)}
+                                    aria-label={char.name + " " + taskName + " 휴식 게이지 " + status.restGauge + " / 10 수정"}
                                     title="클릭하여 휴식 게이지 수정"
                                 >
                                     <div className="flex gap-[2px] sm:gap-[3px]">
                                         {[...Array(5)].map((_, i) => {
-                                            const barMax = (i + 1) * 40;
-                                            const barMin = i * 40;
+                                            const barMax = (i + 1) * 2;
+                                            const barMin = i * 2;
                                             const isFilled = status.restGauge >= barMax;
-                                            const isPartial = status.restGauge >= barMin + 10 && status.restGauge < barMax;
+                                            const isPartial = status.restGauge >= barMin + 0.5 && status.restGauge < barMax;
 
                                             return (
                                                 <div
@@ -211,9 +200,9 @@ function SortableCharacterRow({
                                     </div>
 
                                     <span className="text-[9px] sm:text-[10px] font-medium leading-none tracking-tight text-gray-500">
-                                        {status.restGauge}/200
+                                        {status.restGauge}/10
                                     </span>
-                                </div>
+                                </button>
                             )}
                         </div>
                     </td>
@@ -298,7 +287,7 @@ export default function GeneralTaskTable({
     }, []);
 
     const displayColumns = useMemo(() => {
-        let cols = [...taskColumns];
+        const cols = [...taskColumns];
         const remainder = cols.length % maxVisible;
         if (cols.length === 0 || remainder !== 0) {
             const needed = cols.length === 0 ? maxVisible : maxVisible - remainder;

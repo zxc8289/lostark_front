@@ -1,4 +1,6 @@
 "use client";
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
+import { isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
 
 import React, { useMemo } from "react";
 import { type DifficultyKey, type RaidKind } from "@/server/data/raids";
@@ -49,32 +51,12 @@ export default function TaskCard({
     disabled,
     assignedGroups = [],
 }: Props) {
-    const diffStyle = DIFF[difficulty];
+    const diffStyle = DIFF[difficultyTone(difficulty)];
     const title = formatTitle(kind, raidName);
 
     const displayDifficulty = useMemo(() => {
-        if (Object.keys(gateDifficulties ?? {}).length > 0) return getSelectionLabel(raidName, { difficulty, gateDifficulties });
-        if (raidName === "지평의 성당") {
-            if (difficulty === "노말") return "1단계";
-            if (difficulty === "하드") return "2단계";
-            if (difficulty === "나메") return "3단계";
-        }
-        return difficulty;
+        return getSelectionLabel(raidName, { difficulty, gateDifficulties });
     }, [raidName, difficulty, gateDifficulties]);
-
-    const maxGold = useMemo(() => {
-        // ... (기존 로직 유지)
-        const selectedGates = getSelectedRaidGates(raidName, { difficulty, gateDifficulties });
-        return selectedGates.reduce((sum, g) => {
-            const normalGold = g.gold ?? 0;
-            const boundGold = (g as any).boundGold ?? 0;
-            let cost = isBonus ? (g.bonusCost ?? 0) : 0;
-            const netBoundGold = Math.max(0, boundGold - cost);
-            cost = Math.max(0, cost - boundGold);
-            const netGold = Math.max(0, normalGold - cost);
-            return sum + netGold + netBoundGold;
-        }, 0);
-    }, [raidName, difficulty, gateDifficulties, isBonus]);
 
     const all = useMemo(() => {
         if (allGates?.length) return [...allGates].sort((a, b) => a - b);
@@ -109,7 +91,7 @@ export default function TaskCard({
                     {all.map((g) => {
                         const isChecked = checked.has(g);
                         const gateDifficulty = getGateDifficulty({ difficulty, gateDifficulties }, g);
-                        const gateStyle = DIFF[gateDifficulty];
+                        const gateStyle = DIFF[difficultyTone(gateDifficulty)];
                         const base = "relative inline-grid h-7 w-7 place-items-center rounded-full border text-xs transition";
                         return (
                             <button
@@ -147,13 +129,7 @@ export default function TaskCard({
                     })}
                 </div>
 
-                {maxGold > 0 && (
-                    <div className="absolute top-full right-0 mt-[-2px] pointer-events-none">
-                        <span className="task-card-gold text-yellow-500/90 text-[10px] whitespace-nowrap">
-                            {maxGold.toLocaleString()}g
-                        </span>
-                    </div>
-                )}
+                {right && isRaidGoldEligible(raidName) && <div className="absolute top-full right-0 mt-[-2px] pointer-events-none">{right}</div>}
             </div>
         </div>
     );

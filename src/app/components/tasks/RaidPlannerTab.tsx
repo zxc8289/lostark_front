@@ -1,5 +1,6 @@
 "use client";
 
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Plus, Users, Swords, X, AlertTriangle, Check, ChevronLeft, ChevronRight, Edit2, Loader2, Filter, ChevronUp, ChevronDown, Search, ArrowUpDown, Calendar, Pin, Zap, Wand2, Settings } from "lucide-react";
 import {
@@ -16,7 +17,7 @@ import {
     closestCenter,
 } from "@dnd-kit/core";
 import type { PartyMemberTasks } from "@/app/party-tasks/[partyId]/page";
-import { raidInformation } from "@/server/data/raids";
+import { raidInformation, raidDifficultyLabel as getDisplayDifficulty, isPartyDifficulty, type DifficultyKey } from "@/server/data/raids";
 import {
     getGateDifficulty, getRaidGateIndices, getSelectedRaidGates, getSelectionLabel,
     getSelectionEntryRequirements, getSelectionSignature, hasMatchingGateDifficulties, meetsRaidEntryRequirements,
@@ -67,7 +68,7 @@ type RaidPlannerTabProps = {
     realtimeUpdate?: { groups: RaidGroup[]; updatedAt: number } | null;
 };
 
-type DifficultyKey = "노말" | "하드" | "나메" | "싱글";
+
 
 function groupSelection(group: RaidGroup): RaidDifficultySelection {
     return { difficulty: group.difficulty as DifficultyKey, gateDifficulties: group.gateDifficulties };
@@ -188,7 +189,8 @@ const SYNERGY_MAP: Record<string, string[]> = {
     "가디언나이트": ["피증"]
 };
 
-function getCharSynergies(className: string, engraving: string): string[] {
+function getCharSynergies(className: string, engraving: string, tracerSynergy: string): string[] {
+    if (className === "트레이서") return tracerSynergy ? [tracerSynergy] : [];
     const specificKey = `${className}(${engraving})`;
     if (SYNERGY_MAP[specificKey]) return SYNERGY_MAP[specificKey];
     if (SYNERGY_MAP[className]) return SYNERGY_MAP[className];
@@ -204,17 +206,6 @@ const SUPPORTER_ENGRAVINGS = ["절실한 구원", "축복의 오라", "만개", 
 
 function isSupporterChar(className: string, engraving: string) {
     return SUPPORTER_ENGRAVINGS.includes(engraving);
-}
-
-function getDisplayDifficulty(raidName: string, difficulty: string) {
-
-
-    if (raidName === "지평의 성당") {
-        if (difficulty === "노말") return "1단계";
-        if (difficulty === "하드") return "2단계";
-        if (difficulty === "나메") return "3단계";
-    }
-    return difficulty;
 }
 
 const parseCP = (cpStr: string | number | undefined): number => {
@@ -244,6 +235,7 @@ export default function RaidPlannerTab({
     const AUTO_SETUP_SORT_KEY = `raidPlanner_autoSort_${isTemporaryMode ? 'temp' : 'fixed'}`;
     const AUTO_SETUP_RAIDS_KEY = `raidPlanner_autoRaids_${isTemporaryMode ? 'temp' : 'fixed'}`;
 
+    const [tracerSynergy, setTracerSynergy] = useState("");
     const [autoSetupSortType, setAutoSetupSortType] = useState<"synergy" | "cp">(() => {
         if (typeof window === "undefined") return "synergy";
         try { return (localStorage.getItem(AUTO_SETUP_SORT_KEY) as "synergy" | "cp") || "synergy"; } catch { return "synergy"; }
@@ -451,7 +443,7 @@ export default function RaidPlannerTab({
 
     useEffect(() => {
         if (selectedRaidName && raidInformation[selectedRaidName]) {
-            const availableDiffs = Object.keys(raidInformation[selectedRaidName].difficulty).filter(d => d !== "싱글");
+            const availableDiffs = Object.keys(raidInformation[selectedRaidName].difficulty).filter(d => isPartyDifficulty(selectedRaidName, d));
             if (availableDiffs.length > 0 && !availableDiffs.includes(selectedDifficulty || "")) {
                 setSelectedDifficulty(availableDiffs[0]);
             }
@@ -682,7 +674,7 @@ export default function RaidPlannerTab({
             const prefs = memberInfo?.prefsByChar?.[char.name]?.raids;
             if (prefs) {
                 Object.entries(prefs).forEach(([raidName, pref]: [string, any]) => {
-                    if (pref.enabled && pref.difficulty) {
+                    if (pref.enabled && pref.difficulty && getSelectedRaidGates(raidName, pref).every(gate => isPartyDifficulty(raidName, gate.difficulty))) {
                         raidDiffs.set(`${raidName}::${getSelectionSignature(raidName, pref)}`, pref.difficulty);
                     }
                 });
@@ -1173,7 +1165,7 @@ export default function RaidPlannerTab({
                     const cClassName = c.className || "";
                     const cJobEngraving = (c as any).jobEngraving || "";
 
-                    const syns = getCharSynergies(cClassName, cJobEngraving);
+                    const syns = getCharSynergies(cClassName, cJobEngraving, tracerSynergy);
                     syns.forEach(s => partySynergies.add(s));
                     if (syns.includes("백헤드 피증")) hasBackHeadSynergy = true;
 
@@ -1212,7 +1204,7 @@ export default function RaidPlannerTab({
                         score = candidate.itemLevelNum || 0;
                     }
 
-                    const cSyns = getCharSynergies(cClassName, cEngraving);
+                    const cSyns = getCharSynergies(cClassName, cEngraving, tracerSynergy);
                     let overlapCount = 0;
                     cSyns.forEach(s => {
                         if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
@@ -1304,7 +1296,7 @@ export default function RaidPlannerTab({
                 if (!prefs) return;
 
                 Object.entries(prefs).forEach(([raidName, pref]: [string, any]) => {
-                    if (pref.enabled) {
+                    if (pref.enabled && getSelectedRaidGates(raidName, pref).every(gate => isPartyDifficulty(raidName, gate.difficulty))) {
                         const targetRaidDiff = `${raidName}::${getSelectionSignature(raidName, pref)}`;
                         const legacyRaidDiff = `${raidName}::${pref.difficulty}`;
                         if (autoSetupRaids.length > 0 && !autoSetupRaids.includes(targetRaidDiff) && !autoSetupRaids.includes(legacyRaidDiff)) return;
@@ -1432,7 +1424,7 @@ export default function RaidPlannerTab({
                         const cClassName = c.className || "";
                         const cJobEngraving = (c as any).jobEngraving || "";
 
-                        const syns = getCharSynergies(cClassName, cJobEngraving);
+                        const syns = getCharSynergies(cClassName, cJobEngraving, tracerSynergy);
                         syns.forEach(s => partySynergies.add(s));
                         if (syns.includes("백헤드 피증")) hasBackHeadSynergy = true;
 
@@ -1470,7 +1462,7 @@ export default function RaidPlannerTab({
                             score = candidate.itemLevelNum || 0;
                         }
 
-                        const cSyns = getCharSynergies(cClassName, cEngraving);
+                        const cSyns = getCharSynergies(cClassName, cEngraving, tracerSynergy);
                         let overlapCount = 0;
                         cSyns.forEach(s => {
                             if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
@@ -2032,7 +2024,13 @@ export default function RaidPlannerTab({
                                                 </div>
                                                 {/* 우선 편성 기준 UI */}
                                                 <div className="space-y-1.5">
-                                                    <span className="text-[11px] text-gray-400 block">편성 기준</span>
+                                                    <label className="text-[11px] text-gray-400 block">트레이서 시너지
+                                    <select className="ml-2 bg-[var(--surface-16181d)] p-1" value={tracerSynergy} onChange={e => setTracerSynergy(e.target.value)}>
+                                        <option value="">미확인 · 제외</option>
+                                        {[...new Set(Object.values(SYNERGY_MAP).flat())].map(value => <option key={value}>{value}</option>)}
+                                    </select>
+                                </label>
+                                <span className="text-[11px] text-gray-400 block">편성 기준</span>
                                                     <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--surface-0f1115)] rounded-lg border border-[var(--overlay-ink)]/5">
                                                         <button
                                                             onClick={(e) => { e.stopPropagation(); setAutoSetupSortType("synergy"); }}
@@ -2639,10 +2637,10 @@ export default function RaidPlannerTab({
                                                         <p className="mb-1 text-[11px] text-gray-500">전체 관문 난이도</p>
                                                         <div className="bg-[var(--surface-121418)] p-1 rounded-lg grid grid-cols-4 gap-1">
                                                             {Object.entries(info.difficulty)
-                                                                .filter(([diff]) => diff !== "싱글")
+                                                                .filter(([diff]) => isPartyDifficulty(raidName, diff))
                                                                 .map(([diff, diffInfo]) => {
                                                                     const dKey = diff as DifficultyKey;
-                                                                    const style = difficultyColors[dKey] || difficultyColors["노말"];
+                                                                    const style = difficultyColors[difficultyTone(dKey)] || difficultyColors["노말"];
                                                                     const isDiffSelected = isRaidSelected && selectedDifficulty === diff;
 
                                                                     return (
@@ -2662,7 +2660,7 @@ export default function RaidPlannerTab({
                                                                             `}
                                                                         >
                                                                             <span>{getDisplayDifficulty(raidName, diff)}</span>
-                                                                            {diffInfo && <span className="opacity-60 text-[8px] sm:text-[9px]">{diffInfo.level}</span>}
+                                                                            {diffInfo && !diffInfo.pending && <span className="opacity-60 text-[8px] sm:text-[9px]">{[diffInfo.level, diffInfo.entryCombatPower].filter(Boolean).join(" · ")}</span>}
                                                                         </button>
                                                                     );
                                                                 })}
@@ -2674,7 +2672,7 @@ export default function RaidPlannerTab({
                                                                     <div key={gate} className="flex items-center gap-2">
                                                                         <span className="w-10 shrink-0 text-xs text-gray-300">{gate}관문</span>
                                                                         <div className="grid flex-1 grid-cols-3 gap-1">
-                                                                            {(["노말", "하드", "나메"] as DifficultyKey[]).map(key => {
+                                                                            {(Object.keys(info.difficulty) as DifficultyKey[]).filter(key => isPartyDifficulty(raidName, key)).map(key => {
                                                                                 const available = !!info.difficulty[key]?.gates.some(item => item.index === gate);
                                                                                 const selected = getGateDifficulty({ difficulty: selectedDifficulty as DifficultyKey, gateDifficulties: selectedGateDifficulties }, gate) === key;
                                                                                 return (
@@ -2683,7 +2681,7 @@ export default function RaidPlannerTab({
                                                                                         type="button"
                                                                                         disabled={!available}
                                                                                         onClick={() => setSelectedGateDifficulties(previous => ({ ...previous, [gate]: key }))}
-                                                                                        className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? difficultyColors[key].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
+                                                                                        className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? difficultyColors[difficultyTone(key)].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
                                                                                     >
                                                                                         {getDisplayDifficulty(raidName, key)}
                                                                                     </button>
@@ -2848,7 +2846,7 @@ function ReadOnlyGroupCard({
                                     const partyGroupChars = charStates.filter((c): c is NonNullable<typeof c> => c !== null && !c.isGuest);
                                     const isAllChecked = partyGroupChars.length > 0 && partyGroupChars.every(c => c.currentGates.includes(g));
                                     const gateDifficulty = getGateDifficulty(groupSelection(group), g);
-                                    const diffStyle = DIFF_STYLES[gateDifficulty] || DIFF_STYLES["노말"];
+                                    const diffStyle = DIFF_STYLES[difficultyTone(gateDifficulty)] || DIFF_STYLES["노말"];
 
                                     return (
                                         <button

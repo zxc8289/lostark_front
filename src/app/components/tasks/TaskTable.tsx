@@ -1,6 +1,7 @@
 // components/tasks/TaskTable.tsx
 "use client";
 
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
 import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useMemo, useState, useEffect, useRef } from "react";
@@ -255,7 +256,7 @@ function SortableCharacterRow({
                                         {allGates.map((g: number) => {
                                             const isChecked = checkedSet.has(g);
                                             const gateDifficulty = getGateDifficulty(p, g);
-                                            const diffStyle = DIFF_STYLES[gateDifficulty] ?? DIFF_STYLES["노말"];
+                                            const diffStyle = DIFF_STYLES[difficultyTone(gateDifficulty)] ?? DIFF_STYLES["노말"];
                                             return (
                                                 <button
                                                     key={g} type="button" title={`${g}관문 ${gateDifficulty}`} aria-pressed={isChecked}

@@ -1,7 +1,7 @@
 // src/app/party-tasks/[partyId]/page.tsx
 "use client";
 
-import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
 import {
     useEffect,
@@ -285,8 +285,7 @@ function buildTasksForCharacter(
     if (!prefs) return [];
     const selectedGoldRaids = getSelectedGoldRaids(prefs);
 
-    const baseRaidNames = prefs.order?.filter((r) => prefs.raids[r] && raidInformation[r])
-        ?? Object.keys(prefs.raids).filter((r) => !!raidInformation[r]);
+    const baseRaidNames = [...new Set([...(prefs.order ?? []), ...Object.keys(prefs.raids)])].filter(name => !!raidInformation[name]);
     const raidNames = prefs.order
         ? baseRaidNames
         : [...baseRaidNames].sort((a, b) => getRaidBaseLevel(b) - getRaidBaseLevel(a));
@@ -366,25 +365,10 @@ function computeMemberSummary(
             (c) => member.visibleByChar?.[c.name] ?? true
         ) ?? [];
 
-    // 🔥 2. 마이그레이션(Fallback) 로직: 골드 지정 데이터가 아예 없으면 상위 6캐릭을 임시로 설정
-    let effectiveGold = member.goldDesignatedByChar;
-    if (!effectiveGold || Object.keys(effectiveGold).length === 0) {
-        effectiveGold = {};
-        // 레벨 순으로 정렬
-        const sorted = [...visibleRoster].sort(
-            (a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0)
-        );
-        // 상위 6명에게만 true 부여
-        sorted.forEach((c, index) => {
-            effectiveGold![c.name] = index < 6;
-        });
-    }
-
-    // 3. 임시 생성한 effectiveGold를 계산 함수로 넘김
     return computeRaidSummaryForRoster(
         visibleRoster,
         member.prefsByChar ?? {},
-        effectiveGold,
+        member.goldDesignatedByChar,
         member.summary?.roster
     );
 }
@@ -3103,15 +3087,10 @@ function PartyMemberBlock({
         [visibleRoster]
     );
 
-    const effectiveGold = useMemo(() => {
-        const current = member.goldDesignatedByChar;
-        if (current && Object.keys(current).length > 0) return current;
-        const fallback: Record<string, boolean> = {};
-        const sorted = [...visibleRoster].sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
-        sorted.forEach((c, idx) => { fallback[c.name] = idx < 6; });
-        return fallback;
-    }, [member.goldDesignatedByChar, visibleRoster]);
-
+    const effectiveGold = useMemo(
+        () => resolveGoldDesignations(baseSummary?.roster ?? [], member.goldDesignatedByChar),
+        [baseSummary?.roster, member.goldDesignatedByChar],
+    );
 
     const tableOrderedRoster = useMemo(
         () => applyRosterOrder(defaultSortedRoster, member.rosterOrder),
@@ -3334,7 +3313,7 @@ function PartyMemberBlock({
 
                                     const tasksAll = buildTasksForCharacter(c, filteredPrefs, {
                                         onlyRemain: false,
-                                        goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
+                                        goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
                                         onToggleGate: toggleWrapper,
                                         assignedRaids: assignedRaids,
                                         assignedGroupsByChar: partyAssignments,
@@ -3343,7 +3322,7 @@ function PartyMemberBlock({
                                     const tasksShown = onlyRemain
                                         ? buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: true,
-                                            goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
+                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
                                             onToggleGate: toggleWrapper,
                                             assignedRaids: assignedRaids,
                                             assignedGroupsByChar: partyAssignments,

@@ -4,13 +4,12 @@ import { useMemo } from "react";
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
 import { getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 import { getSelectedRaidGates, getSelectionLabel } from "@/app/lib/tasks/raid-gates";
-import { getRaidDifficultyLabel } from "@/app/lib/tasks/raid-display";
 
 type RaidIncomeRow = {
     raidName: string;
     difficulty: string;
+    missingReward: boolean;
     gold: number;
     boundGold: number;
     totalGold: number;
@@ -32,8 +31,6 @@ const formatGold = (value: number) => Math.max(0, Math.floor(value)).toLocaleStr
 function getRaidIncome(raidName: string, raidPref: CharacterTaskPrefs["raids"][string], goldMode: RaidGoldMode): RaidIncomeRow | null {
     if (!raidPref?.enabled) return null;
 
-    const info = raidInformation[raidName];
-    if (!info?.difficulty?.[raidPref.difficulty as DifficultyKey]) return null;
     const gates = getSelectedRaidGates(raidName, raidPref);
     if (!gates.length) return null;
 
@@ -51,6 +48,7 @@ function getRaidIncome(raidName: string, raidPref: CharacterTaskPrefs["raids"][s
     return {
         raidName,
         difficulty: getSelectionLabel(raidName, raidPref),
+        missingReward: gates.some(gate => gate.pending),
         gold: income.gold,
         boundGold: income.boundGold,
         totalGold: income.gold + income.boundGold,
@@ -62,7 +60,7 @@ export default function WeeklyIncomeTab() {
         visibleRoster,
         effectivePrefsByChar,
         safeGoldDesignatedByChar,
-        goldDesignationCount,
+        designationCounts,
         showInitialLoading,
         effectiveHasRoster,
     } = useMyTasksCtx();
@@ -73,10 +71,9 @@ export default function WeeklyIncomeTab() {
             .map((character: any) => {
                 const prefs = effectivePrefsByChar[character.name];
                 const isGoldCharacter = safeGoldDesignatedByChar[character.name] ?? false;
-                const goldMode = getRaidGoldMode(isGoldCharacter, goldDesignationCount);
+                const goldMode = getRaidGoldMode(isGoldCharacter, designationCounts[character.name] ?? 0);
                 const selectedGoldRaids = prefs ? getSelectedGoldRaids(prefs, true) : new Set<string>();
-                const orderedRaidNames = prefs?.order?.filter((raidName: string) => prefs.raids?.[raidName])
-                    ?? Object.keys(prefs?.raids ?? {});
+                const orderedRaidNames = [...selectedGoldRaids];
                 const raids = orderedRaidNames
                     .map((raidName: string) => getRaidIncome(raidName, prefs?.raids?.[raidName], selectedGoldRaids.has(raidName) ? goldMode : "none"))
                     .filter((row: RaidIncomeRow | null): row is RaidIncomeRow => !!row);
@@ -95,7 +92,7 @@ export default function WeeklyIncomeTab() {
                 };
             })
             .filter((row) => row.raids.length > 0);
-    }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, goldDesignationCount]);
+    }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, designationCounts]);
 
     const summary = useMemo(() => {
         const gold = incomeRows.reduce((sum, row) => sum + row.gold, 0);
@@ -182,7 +179,7 @@ export default function WeeklyIncomeTab() {
                                         <div className="flex flex-wrap justify-center gap-2">
                                             {row.raids.map((raid) => (
                                                 <span key={`${row.name}-${raid.raidName}`} className="rounded-full bg-[var(--overlay-ink)]/5 px-2.5 py-1 text-xs font-bold text-gray-300">
-                                                    {raid.raidName} {getRaidDifficultyLabel(raid.raidName, raid.difficulty)}
+                                                    {raid.raidName} {raid.difficulty}{raid.missingReward && " · 미등록"}
                                                 </span>
                                             ))}
                                         </div>

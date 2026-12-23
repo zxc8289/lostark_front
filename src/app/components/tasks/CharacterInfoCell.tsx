@@ -19,10 +19,10 @@ export default function CharacterInfoCell({
     onOpenMemo,
 }: Props) {
     const iconUrl = getClassIconUrl(char.className);
-    const isSupporter = isSupporterEngraving((char as any).jobEngraving);
+    const isSupporter = isSupporterEngraving(char.jobEngraving);
 
     const itemLevel = String(char.itemLevel ?? "-").replace(/\s+/g, "");
-    const combatPower = String((char as any).combatPower ?? "").replace(/\s+/g, "");
+    const combatPower = String(char.combatPower ?? "").replace(/\s+/g, "");
     const hasCombatPower = combatPower && combatPower !== "0";
 
     return (
@@ -104,6 +104,7 @@ export default function CharacterInfoCell({
                                     }`}
                                 >
                                     {combatPower}
+                            {char.rewardCombatPower && <small className="ml-1 text-gray-400">보상 {char.rewardCombatPower}</small>}
                                 </span>
                             </div>
                         ) : (

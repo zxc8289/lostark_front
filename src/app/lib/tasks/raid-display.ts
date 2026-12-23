@@ -1,9 +1,7 @@
-export function getRaidDifficultyLabel(raidName: string, difficulty: string) {
-    if (raidName === "지평의 성당") {
-        if (difficulty === "노말") return "1단계";
-        if (difficulty === "하드") return "2단계";
-        if (difficulty === "나메") return "3단계";
-    }
+export { raidDifficultyLabel as getRaidDifficultyLabel } from "@/server/data/raids";
 
-    return difficulty;
+export function difficultyTone(key: string): "하드" | "나메" | "싱글" | "노말" {
+    if (key.endsWith("하드")) return "하드";
+    if (key.endsWith("마스터") || key === "나메") return "나메";
+    return key === "싱글" ? "싱글" : "노말";
 }

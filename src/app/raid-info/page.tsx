@@ -1,5 +1,6 @@
 "use client";
 
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
 import ToolMethodNote from "@/app/components/ToolMethodNote";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import RaidDataStatus from "@/app/components/RaidDataStatus";
@@ -13,7 +14,7 @@ import {
 } from "lucide-react";
 import Image from "next/image";
 import { isRaidBonusAvailable, isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
-import { DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
+import { isWinterRaid, raidDifficultyLabel, DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
 
 const REWARD_ICONS: Record<string, string> = {
     "정제된 파괴강석": "/icons/materials/refined-destruction-stone.png",
@@ -141,7 +142,7 @@ export default function RaidInfoPage() {
         return Array.from(kinds);
     }, []);
 
-    const [category, setCategory] = useState<RaidKind>("카제로스");
+    const [category, setCategory] = useState<RaidKind>("그림자");
 
     const availableRaids = useMemo(() => {
         return Object.keys(raidInformation).filter(
@@ -192,14 +193,8 @@ export default function RaidInfoPage() {
     const currentDiffData = currentRaidData?.difficulty[diff];
     const rows = currentDiffData?.gates || [];
 
-    const getDiffLabel = (cat: RaidKind, d: DifficultyKey) => {
-        if (cat === "어비스") {
-            if (d === "노말") return "1단계";
-            if (d === "하드") return "2단계";
-            if (d === "나메") return "3단계";
-        }
-
-        return d;
+    const getDiffLabel = (raid: string, d: DifficultyKey) => {
+        return raidDifficultyLabel(raid, d);
     };
 
     const aggregatedRewards = useMemo(() => {
@@ -322,11 +317,11 @@ export default function RaidInfoPage() {
                                                 key={d}
                                                 onClick={() => setDiff(d)}
                                                 className={`py-2 rounded-md text-sm font-bold transition-all border ${diff === d
-                                                    ? DIFF[d].check
-                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF[d].hover}`
+                                                    ? DIFF[difficultyTone(d)].check
+                                                    : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF[difficultyTone(d)].hover}`
                                                     }`}
                                             >
-                                                {getDiffLabel(category, d)}
+                                                {getDiffLabel(act, d)}
                                             </button>
                                         ))}
                                     </div>
@@ -371,12 +366,17 @@ export default function RaidInfoPage() {
                     </div>
 
                     <div className="space-y-4 sm:space-y-5">
+                        {currentDiffData?.pending ? <section className="space-y-3 rounded-xl bg-[var(--surface-16181d)] p-6">
+                            <h2 className="text-lg font-bold">{act} · {getDiffLabel(act, diff)}</h2>
+                            <p className="text-sm text-gray-400">보상 미등록</p>
+                        </section> : <>
+                        {!isWinterRaid(act) && <p className="p-4 text-sm text-amber-300">골드 합산 제외</p>}
                         <section className="bg-[var(--surface-16181d)] rounded-none sm:rounded-xl border-y sm:border border-[var(--overlay-ink)]/5 px-5 py-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                             <div className="flex items-center gap-3">
                                 <div
-                                    className={`px-3 py-2 rounded-lg flex items-center justify-center text-sm font-bold ${DIFF[diff]?.badge}`}
+                                    className={`px-3 py-2 rounded-lg flex items-center justify-center text-sm font-bold ${DIFF[difficultyTone(diff)]?.badge}`}
                                 >
-                                    {getDiffLabel(category, diff)}
+                                    {getDiffLabel(act, diff)}
                                 </div>
 
                                 <div>
@@ -394,7 +394,7 @@ export default function RaidInfoPage() {
                                 <div>
                                     <div className="text-xs text-gray-500">입장 레벨</div>
                                     <div className="text-gray-200 font-medium text-lg">
-                                        {currentDiffData?.level} <span className="text-xs">Lv</span>
+                                        {currentDiffData?.entryCombatPower && <span className="text-sm">전투력 {currentDiffData.entryCombatPower} · </span>}{currentDiffData?.level} <span className="text-xs">Lv</span>
                                     </div>
                                 </div>
 
@@ -592,6 +592,7 @@ export default function RaidInfoPage() {
                             <ToolMethodNote tool="raid" className="" />
                             <RaidDataStatus raid={act} difficulty={diff} />
                         </div>
+                    </>}
                     </div>
                 </div>
             </div>

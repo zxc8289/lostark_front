@@ -2,13 +2,13 @@ import type { Metadata } from "next";
 import ToolMethodNote from "@/app/components/ToolMethodNote";
 
 export const metadata: Metadata = {
-    title: { absolute: "로아 보석 합성 계산기·겁화와 작열 가격 비교 | 로아체크" },
+    title: { absolute: "로아 보석 합성 계산기·광휘와 성휘 가격 비교 | 로아체크" },
     description:
-        "로스트아크 T4 겁화·작열 보석의 구매 가격과 하위 보석 3개를 사용하는 1회 합성 비용을 비교하세요. 조회한 경매장 가격으로 목표 보석의 구매·합성 비용 차이를 확인할 수 있습니다.",
+        "광휘와 성휘 보석의 거래소 가격을 한 단계 합성 비용과 비교하세요. 성휘 12레벨 합성에는 성휘 11레벨 두 개가 필요합니다.",
     openGraph: {
-        title: "로아 보석 합성 계산기·겁화와 작열 가격 비교 | 로아체크",
+        title: "로아 보석 합성 계산기·광휘와 성휘 가격 비교 | 로아체크",
         description:
-            "로스트아크 T4 겁화·작열 보석의 구매 가격과 하위 보석 3개를 사용하는 1회 합성 비용을 비교하세요. 조회한 경매장 가격으로 목표 보석의 구매·합성 비용 차이를 확인할 수 있습니다.",
+            "광휘와 성휘 보석의 거래소 가격을 한 단계 합성 비용과 비교하세요. 성휘 12레벨 합성에는 성휘 11레벨 두 개가 필요합니다.",
         url: "https://loacheck.com/calculator/gem",
     },
 };

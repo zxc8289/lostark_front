@@ -7,9 +7,14 @@ export function compareGemPrices(targetPrice: number, lowerDamagePrice: number, 
 }
 
 export const WINTER_GEM_RECIPES = [
-  { target: "성휘의 보석 1레벨", ingredient: "광휘의 보석 10레벨", quantity: 3 },
-  { target: "성휘의 보석 2레벨", ingredient: "성휘의 보석 1레벨", quantity: 2 },
+  { target: "11레벨 성휘의 보석", ingredient: "10레벨 광휘의 보석", quantity: 3 },
+  { target: "12레벨 성휘의 보석", ingredient: "11레벨 성휘의 보석", quantity: 2 },
+    ...Array.from({ length: 9 }, (_, i) => ({
+        target: (i + 2) + "레벨 광휘의 보석", ingredient: (i + 1) + "레벨 광휘의 보석", quantity: 3,
+    })),
 ] as const;
+
+export const GEM_NAMES = Array.from({length: 12}, (_, i) => (i + 1) + "레벨 " + (i < 10 ? "광휘" : "성휘") + "의 보석");
 
 export function compareGemSynthesis(targetPrice: number, lowerUnitPrice: number, quantity: number) {
   const synthesisCost = valid(lowerUnitPrice) ? lowerUnitPrice * quantity : 0;

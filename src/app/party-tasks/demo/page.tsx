@@ -1,7 +1,7 @@
     // src/app/party-tasks/demo/page.tsx
     "use client";
 
-import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
     import {
         useEffect,
@@ -100,25 +100,25 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
             raids: {
                 "벨가르딘": { enabled: true, difficulty: "나메" as any, gates: [1] },
                 "세르카": { enabled: true, difficulty: "나메" as any, gates: [] },
-                "종막-카제로스": { enabled: true, difficulty: "하드" as any, gates: [] },
+                "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
             },
-            order: ["벨가르딘", "세르카", "종막-카제로스"],
+            order: ["벨가르딘", "세르카", "지평의 성당"],
         },
         "데모캐릭_부캐1": {
             raids: {
                 "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [1] },
                 "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                "종막-카제로스": { enabled: true, difficulty: "하드" as any, gates: [] },
+                "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
             },
-            order: ["벨가르딘", "세르카", "종막-카제로스"],
+            order: ["벨가르딘", "세르카", "지평의 성당"],
         },
         "데모캐릭_부캐2": {
             raids: {
                 "벨가르딘": { enabled: true, difficulty: "노말" as any, gates: [] },
                 "세르카": { enabled: true, difficulty: "노말" as any, gates: [1] },
-                "종막-카제로스": { enabled: true, difficulty: "노말" as any, gates: [] },
+                "지평의 성당": { enabled: true, difficulty: "노말" as any, gates: [] },
             },
-            order: ["벨가르딘", "세르카", "종막-카제로스"],
+            order: ["벨가르딘", "세르카", "지평의 성당"],
         },
     };
 
@@ -170,17 +170,17 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
                     raids: {
                         "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [] },
                         "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "종막-카제로스": { enabled: true, difficulty: "하드" as any, gates: [1] },
+                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [1] },
                     },
-                    order: ["벨가르딘", "세르카", "종막-카제로스"]
+                    order: ["벨가르딘", "세르카", "지평의 성당"]
                 },
                 "파티원A_부캐": {
                     raids: {
                         "벨가르딘": { enabled: true, difficulty: "노말" as any, gates: [] },
                         "세르카": { enabled: true, difficulty: "노말" as any, gates: [] },
-                        "종막-카제로스": { enabled: true, difficulty: "노말" as any, gates: [1] },
+                        "지평의 성당": { enabled: true, difficulty: "노말" as any, gates: [1] },
                     },
-                    order: ["벨가르딘", "세르카", "종막-카제로스"]
+                    order: ["벨가르딘", "세르카", "지평의 성당"]
                 }
             },
             visibleByChar: { "파티원A_본캐": true, "파티원A_부캐": true } as Record<string, boolean>,
@@ -202,17 +202,17 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
                     raids: {
                         "벨가르딘": { enabled: true, difficulty: "나메" as any, gates: [] },
                         "세르카": { enabled: true, difficulty: "나메" as any, gates: [1] },
-                        "종막-카제로스": { enabled: true, difficulty: "하드" as any, gates: [] },
+                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
                     },
-                    order: ["벨가르딘", "세르카", "종막-카제로스"]
+                    order: ["벨가르딘", "세르카", "지평의 성당"]
                 },
                 "파티원B_부캐": {
                     raids: {
                         "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [] },
                         "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "종막-카제로스": { enabled: true, difficulty: "하드" as any, gates: [1] },
+                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [1] },
                     },
-                    order: ["벨가르딘", "세르카", "종막-카제로스"]
+                    order: ["벨가르딘", "세르카", "지평의 성당"]
                 },
             },
             visibleByChar: { "파티원B_본캐": true, "파티원B_부캐": false } as Record<string, boolean>,
@@ -402,8 +402,7 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
         if (!prefs) return [];
         const selectedGoldRaids = getSelectedGoldRaids(prefs, true);
 
-        const baseRaidNames = prefs.order?.filter((r) => prefs.raids[r] && raidInformation[r])
-            ?? Object.keys(prefs.raids).filter((r) => !!raidInformation[r]);
+        const baseRaidNames = [...new Set([...(prefs.order ?? []), ...Object.keys(prefs.raids)])].filter(name => !!raidInformation[name]);
         const raidNames = prefs.order ? baseRaidNames : [...baseRaidNames].sort((a, b) => getRaidBaseLevel(b) - getRaidBaseLevel(a));
 
         const items: TaskItem[] = [];
@@ -473,15 +472,7 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
         for (const [charName, prefs] of Object.entries(member.prefsByChar ?? {})) {
             migratedPrefs[charName] = migrateLegacyPrefs(prefs);
         }
-        let effectiveGold = member.goldDesignatedByChar;
-        if (!effectiveGold || Object.keys(effectiveGold).length === 0) {
-            effectiveGold = {};
-            const sorted = [...visibleRoster].sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
-            sorted.forEach((c, index) => {
-                effectiveGold![c.name] = index < 6;
-            });
-        }
-        return computeRaidSummaryForRoster(visibleRoster, migratedPrefs, effectiveGold, member.summary?.roster);
+        return computeRaidSummaryForRoster(visibleRoster, migratedPrefs, member.goldDesignatedByChar, member.summary?.roster);
     }
 
     /* ─────────────────────────────
@@ -1473,16 +1464,12 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
         const baseSummary = isMe && currentAccount?.summary ? currentAccount.summary : member.summary;
         const visibleRoster = baseSummary?.roster?.filter((c: any) => member.visibleByChar?.[c.name] ?? true) ?? [];
         const defaultSortedRoster = useMemo(() => [...visibleRoster].sort((a: any, b: any) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0)), [visibleRoster]);
-        const effectiveGold = useMemo(() => {
-            const current = member.goldDesignatedByChar;
-            if (current && Object.keys(current).length > 0) return current;
-            const fallback: Record<string, boolean> = {};
-            const sorted = [...visibleRoster].sort((a: any, b: any) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
-            sorted.forEach((c: any, idx: number) => { fallback[c.name] = idx < 6; });
-            return fallback;
-        }, [member.goldDesignatedByChar, visibleRoster]);
+        const effectiveGold = useMemo(
+        () => resolveGoldDesignations(baseSummary?.roster ?? [], member.goldDesignatedByChar),
+        [baseSummary?.roster, member.goldDesignatedByChar],
+    );
 
-        const tableOrderedRoster = useMemo(() => applyRosterOrder(defaultSortedRoster, member.rosterOrder), [defaultSortedRoster, member.rosterOrder]);
+    const tableOrderedRoster = useMemo(() => applyRosterOrder(defaultSortedRoster, member.rosterOrder), [defaultSortedRoster, member.rosterOrder]);
         const cardOrderedRoster = useMemo(() => applyRosterOrder(defaultSortedRoster, member.cardRosterOrder), [defaultSortedRoster, member.cardRosterOrder]);
 
         const isRaidFilterActive = selectedRaids.length > 0;
@@ -1563,7 +1550,7 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
                                         const toggleWrapper = withEditAuth((rName: string, gate: number, curG: number[], allG: number[]) => onToggleGate(c.name, rName, gate, curG, allG));
                                         const tasksAll = buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: false,
-                                            goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
+                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,
@@ -1571,7 +1558,7 @@ import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGold
                                         });
                                         const tasksShown = onlyRemain ? buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: true,
-                                            goldMode: getRaidGoldMode(!!effectiveGold[c.name], countGoldDesignations(effectiveGold, baseSummary?.roster ?? [])),
+                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,

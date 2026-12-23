@@ -2,7 +2,7 @@
 
 import { useEffect, useState } from "react";
 import { Map, Skull, Swords } from "lucide-react";
-import { calendarContentRules, fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
+import { DYNAMIC_ISLANDS, regularWorldBossTimes, calendarContentRules, fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
 import IslandScheduleDetails from "./IslandScheduleDetails";
 
 export default function TodaySchedule() {
@@ -104,9 +104,10 @@ export default function TodaySchedule() {
     };
 
     const nextBossTime = getNextTime(status.bossTimes);
-    const nextGateTime = getNextTime(status.gateTimes);
+    const world = current?.worldBossTimes ?? regularWorldBossTimes(selectedDate);
+    const nextWorldTime = getNextTime(world);
     const bossTimeLeft = getTimeLeftStr(nextBossTime);
-    const gateTimeLeft = getTimeLeftStr(nextGateTime);
+    const worldTimeLeft = getTimeLeftStr(nextWorldTime);
 
     return (
         <div className="w-full h-full flex flex-col gap-6 p-1">
@@ -160,32 +161,23 @@ export default function TodaySchedule() {
                         </div>
                     </div>
 
-                    {calendarContentRules.showChaosGate && <>
+                    <>
                     <div className="w-px h-8 bg-[var(--overlay-ink)]/10" />
-
-                    {/* 카오스게이트 */}
-                    <div className="flex flex-col gap-1 items-end">
-                        <div className="flex items-center gap-2">
-                            <span className="text-sm font-bold text-gray-400">카오스게이트</span>
-                            {status.gateImage ? (
-                                <img src={status.gateImage} alt="카게" className="w-5 h-5 rounded-full object-cover border border-[var(--overlay-ink)]/10" />
-                            ) : (
-                                <Swords size={15} className={status.hasChaosGate ? "text-gray-300" : "text-gray-600"} />
-                            )}
-                        </div>
-                        <div className="flex items-center gap-2">
-                            {(status.hasChaosGate && gateTimeLeft) && (
-                                <span className="text-[10px] sm:text-[11px] text-gray-500 font-medium">({gateTimeLeft})</span>
-                            )}
-                            <span className={`text-sm sm:text-base font-bold ${status.hasChaosGate ? "text-white" : "text-white"}`}>
-                                {pending ? "불러오는 중" : error ? "확인 불가" : status.hasChaosGate ? getDisplayTime(status.gateTimes, nextGateTime) : "일정 없음"}
-                            </span>
-                        </div>
+                    <div className="flex flex-col gap-1 items-end" title="화·금·일 11시부터 다음 날 02시까지 매시 정각 · 계정 주 1회 입장">
+                        <span className="flex items-center gap-2 text-sm font-bold text-gray-400">월드 보스 <Swords size={15}/></span>
+                        <span className="text-sm font-bold text-white">
+                            {world.length > 0 && !current?.worldBossTimes && <small className="text-gray-400">정규 일정 </small>}
+                            {getDisplayTime(world, nextWorldTime)}
+                            {worldTimeLeft && <small className="text-gray-400"> ({worldTimeLeft})</small>}
+                        </span>
                     </div>
-                    </>}
+                </>
                 </div>
             </div>
-            {/* 섬 목록 or 로딩 */}
+            <details className="text-xs text-gray-400">
+                <summary className="cursor-pointer">다이나믹 섬 16곳 · 상시 입장</summary>
+                <p className="mt-2 leading-relaxed">{DYNAMIC_ISLANDS.join(" · ")}</p>
+            </details>
             {pending ? (
                 <div className="w-full h-[120px] animate-pulse bg-[var(--overlay-ink)]/5 rounded-2xl" />
             ) : error ? (

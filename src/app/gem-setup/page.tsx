@@ -1086,7 +1086,7 @@ export default function ArcGridPage() {
             <div className="rounded-xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] p-4">
               <strong className="text-gray-200 block mb-2">2. 보유 젬 입력</strong>
               질서 젬과 혼돈 젬을 현재 보유 상태대로 입력합니다. 의지력 효율, 코어 포인트,
-              옵션 레벨이 실제 결과에 직접 반영되므로 가능한 한 정확하게 입력하는 것이 좋습니다.
+              2부 공격력·보스 피해는 120레벨 상향 비율을 기존 가중치에 적용한 추정값입니다. 옵션 레벨이 결과에 반영되므로 가능한 한 정확하게 입력하는 것이 좋습니다.
             </div>
 
             <div className="rounded-xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] p-4">

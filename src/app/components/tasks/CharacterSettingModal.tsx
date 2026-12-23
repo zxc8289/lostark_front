@@ -139,6 +139,10 @@ export default function CharacterSettingModal({
     };
 
     const commitSettings = () => {
+        if (goldEarnCount > 6) {
+            setAlertMessage("골드 지정 캐릭터를 6명 이하로 선택하세요.");
+            return;
+        }
         const nextVisible: Record<string, boolean> = {};
         const nextGold: Record<string, boolean> = {};
         const nextLocked: Record<string, boolean> = {};
@@ -164,6 +168,10 @@ export default function CharacterSettingModal({
     };
 
     const toggleGoldEarn = (index: number) => {
+        if (!characters[index].isGoldEarn && goldEarnCount >= 6) {
+            setAlertMessage("골드 지정은 최대 6명입니다.");
+            return;
+        }
         setAlertMessage(null);
         setCharacters(prev =>
             prev.map((c, i) => i === index ? { ...c, isGoldEarn: !c.isGoldEarn } : c)
@@ -220,14 +228,6 @@ export default function CharacterSettingModal({
                         <h2 className="text-lg sm:text-xl font-bold text-white tracking-tight mb-1">
                             캐릭터 관리
                         </h2>
-                        <div className="text-sm text-gray-400 leading-snug">
-                            <p className="sm:hidden text-xs text-gray-500">
-                                캐릭터 및 골드 지정을 설정하세요.
-                            </p>
-                            <p className="hidden sm:block">
-                                화면에 표시할 캐릭터와 골드 획득 지정 캐릭터(최대 6개)를 설정하세요.
-                            </p>
-                        </div>
                     </div>
 
                     <button
@@ -321,7 +321,7 @@ export default function CharacterSettingModal({
                                             }`}
                                     >
                                         <Coins size={16} className="mb-1" strokeWidth={2.5} />
-                                        <span className="text-[9px] sm:text-[10px] font-bold">골드 지정</span>
+                                        <span className="text-[9px] sm:text-[10px] font-bold">{char.isGoldEarn ? "골드 지정" : goldEarnCount >= 6 ? "캐릭터 귀속" : "미지정"}</span>
                                     </button>
 
                                     <button

@@ -1,6 +1,6 @@
 "use client";
 
-import { countGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, MAX_GOLD_CHARACTERS } from "@/app/lib/tasks/raid-reward-policy";
+import { getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
 import { getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -38,7 +38,7 @@ const DEMO_ACCOUNT_ID = "__demo__";
 const DEMO_RAIDS = [
   { name: "벨가르딘", difficulty: "나메" },
   { name: "세르카", difficulty: "나메" },
-  { name: "종막-카제로스", difficulty: "하드" },
+  { name: "지평의 성당", difficulty: "마스터" },
 ] as const;
 
 function buildDemoPrefsByChar(charNames: string[]): Record<string, CharacterTaskPrefs> {
@@ -51,11 +51,11 @@ function buildDemoPrefsByChar(charNames: string[]): Record<string, CharacterTask
 
       raidsObj[raid.name] = {
         enabled: true,
-        difficulty: raid.difficulty as any,
+        difficulty: raid.difficulty,
         gates: [],
         isBonus: false,
-        isGold: true,
-      } as any;
+        isGold: raid.name !== "지평의 성당",
+      };
     }
 
     result[name] = {
@@ -68,12 +68,12 @@ function buildDemoPrefsByChar(charNames: string[]): Record<string, CharacterTask
 }
 
 const DEMO_ROSTER: RosterCharacter[] = [
-  { name: "샘플워로드", className: "워로드", serverName: "루페온", itemLevel: "1800.00", itemLevelNum: 1800, image: null } as any as RosterCharacter,
-  { name: "샘플소서리스", className: "소서리스", serverName: "루페온", itemLevel: "1790.00", itemLevelNum: 1790, image: null } as any as RosterCharacter,
-  { name: "샘플바드", className: "바드", serverName: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플기상술사", className: "기상술사", serverName: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플건슬링어", className: "건슬링어", serverName: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플블레이드", className: "블레이드", serverName: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
+  { name: "샘플워로드", className: "워로드", server: "루페온", itemLevel: "1800.00", itemLevelNum: 1800, image: null } as any as RosterCharacter,
+  { name: "샘플소서리스", className: "소서리스", server: "루페온", itemLevel: "1790.00", itemLevelNum: 1790, image: null } as any as RosterCharacter,
+  { name: "샘플바드", className: "바드", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
+  { name: "샘플기상술사", className: "기상술사", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
+  { name: "샘플건슬링어", className: "건슬링어", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
+  { name: "샘플블레이드", className: "블레이드", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
 ];
 
 const DEMO_CHAR_NAMES = DEMO_ROSTER.map((c) => c.name);
@@ -654,7 +654,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     const prefs = effectivePrefsByChar[c.name];
     if (!prefs) return [];
 
-    const baseRaidNames = prefs.order?.filter((r) => (prefs.raids as any)?.[r]) ?? Object.keys(prefs.raids ?? {});
+    const baseRaidNames = [...new Set([...(prefs.order ?? []), ...Object.keys(prefs.raids ?? {})])];
     const raidNames = prefs.order ? baseRaidNames : [...baseRaidNames].sort((a, b) => getRaidBaseLevel(b) - getRaidBaseLevel(a));
     const items: TaskItem[] = [];
 
@@ -664,7 +664,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
       if (!p?.enabled) continue;
       const info = raidInformation[raidName];
       if (!info) continue;
-      const diff = (info.difficulty as any)?.[p.difficulty];
+      const diff = { gates: getSelectedRaidGates(raidName, p) };
       if (!diff) continue;
 
       if (onlyRemain) {
@@ -676,7 +676,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         }
       }
 
-      const goldMode = getRaidGoldMode(!!safeGoldDesignatedByChar[c.name], goldDesignationCount);
+      const goldMode = getRaidGoldMode(!!safeGoldDesignatedByChar[c.name], designationCounts[c.name] ?? 0);
       const totalGold = getSelectedGoldRaids(prefs).has(raidName)
         ? getSelectedRaidGates(raidName, p).reduce((sum, gate) => {
           if (!p.gates?.includes(gate.index)) return sum;
@@ -692,7 +692,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         element: (
           <TaskCard
             key={`${c.name}-${raidName}-${p.difficulty}`}
-            kind={info.kind} raidName={raidName} difficulty={p.difficulty} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates} right={right}
+            kind={info.kind} raidName={raidName} difficulty={p.difficulty} gateDifficulties={p.gateDifficulties} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates} right={right}
             assignedGroups={partyAssignments[c.name]?.[raidName] ?? []}
             onToggleGate={(gate) => {
               const allGateIdx = (diff.gates ?? []).map((g: any) => g.index);
@@ -957,20 +957,26 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
 
   const visibleRoster = (currentActiveAccount?.summary?.roster ?? []).filter((c) => (effectiveVisibleByChar[c.name] ?? true)) ?? [];
 
-  const safeGoldDesignatedByChar = useMemo(() => {
-    const baseGoldData = usingDemo ? demoGoldDesignatedByChar : goldDesignatedByChar;
-    if (baseGoldData && Object.keys(baseGoldData).length > 0) return baseGoldData;
-    const sorted = [...(currentActiveAccount?.summary?.roster ?? [])].sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
-    const fallback: Record<string, boolean> = {};
-    sorted.forEach((c, index) => { fallback[c.name] = index < MAX_GOLD_CHARACTERS; });
-    return fallback;
-  }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, currentActiveAccount]);
-
   const fullRoster = currentActiveAccount?.summary?.roster ?? [];
-  const goldDesignationCount = countGoldDesignations(safeGoldDesignatedByChar, fullRoster);
+  const {safeGoldDesignatedByChar, designationCounts} = useMemo(() => {
+    const saved = usingDemo ? demoGoldDesignatedByChar : goldDesignatedByChar;
+    const designated: Record<string, boolean> = {};
+    const counts: Record<string, number> = {};
+    const groups = isAllView ? accounts : [currentActiveAccount];
+    for (const account of groups) {
+      const roster = account?.summary?.roster ?? [];
+      const names = resolveGoldDesignations(roster, saved);
+      for (const c of roster) {
+        designated[c.name] = names.has(c.name);
+        counts[c.name] = names.size;
+      }
+    }
+    return {safeGoldDesignatedByChar: designated, designationCounts: counts};
+  }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, currentActiveAccount, isAllView, accounts]);
+
   const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0 } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
-    return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster) as any;
-  }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster]);
+    return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts) as any;
+  }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts]);
 
   const isAllCleared = (totalRemainingGold === 0 && totalRemainingBoundGold === 0) && (totalGold > 0 || totalBoundGold > 0);
 
@@ -1036,7 +1042,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     handleTableToggleGate, setEditingChar, rosterOrder, isDragEnabled, setRosterOrder,
     visibleRoster, cardRosterOrder, buildTasksFor, effectivePrefsByChar,
     handleSingleCharacterAllClear, setCharPrefs, setCardRosterOrder, currentActiveAccount,
-    safeGoldDesignatedByChar, goldDesignationCount, partyAssignments
+    safeGoldDesignatedByChar, designationCounts, partyAssignments
   };
 
   return (

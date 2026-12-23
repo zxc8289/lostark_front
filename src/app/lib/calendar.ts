@@ -5,6 +5,8 @@ export type CalendarSchedule = {
     islands: IslandItem[];
     hasFieldBoss: boolean;
     hasChaosGate: boolean;
+    worldBossTimes?: string[];
+    worldBossImage?: string;
     bossTimes: string[];
     gateTimes: string[];
     bossImage: string | null;
@@ -24,11 +26,22 @@ type CalendarContentRules = {
     showChaosGate: boolean;
 };
 
-// 월드 보스의 실제 CategoryName을 확인한 뒤 일정 표시를 전환합니다.
+export const DYNAMIC_ISLANDS = [
+    "고요한 안식의 섬", "기회의 섬", "라일라이 아일랜드", "메데이아", "몬테섬",
+    "볼라르 섬", "블루홀 섬", "수라도", "스노우팡 아일랜드", "우거진 갈대의 섬",
+    "잔혹한 장난감 성", "죽음의 협곡", "쿵덕쿵 아일랜드", "포르페", "하모니 섬", "환영 나비 섬",
+];
+const dynamicNames = new Set([...DYNAMIC_ISLANDS, "볼라르", "블루홀"].map(s => s.replace(/\s/g, "")));
+
+export const PART_TWO_DATE = "2026-12-23";
+export function regularWorldBossTimes(date: string) {
+    if (date < PART_TWO_DATE || ![0, 2, 5].includes(new Date(date + "T00:00:00Z").getUTCDay())) return [];
+    return Array.from({length: 16}, (_, i) => String((11 + i) % 24).padStart(2,"0") + ":00");
+}
 export const calendarContentRules: CalendarContentRules = {
     bossCategory: "필드보스",
     bossLabel: "필드 보스",
-    showChaosGate: true,
+    showChaosGate: false,
 };
 
 export function getGameDateString(now: Date) {
@@ -53,7 +66,7 @@ export function isCalendarDate(date: string) {
 export function buildCalendarSchedule(
     data: CalendarContent[],
     date: string,
-    rules = calendarContentRules,
+    rules = date < PART_TWO_DATE ? { ...calendarContentRules, showChaosGate: true } : calendarContentRules,
 ): CalendarSchedule {
     const nextDate = new Date(`${date}T00:00:00Z`);
     nextDate.setUTCDate(nextDate.getUTCDate() + 1);
@@ -61,24 +74,28 @@ export function buildCalendarSchedule(
     const end = `${nextDate.toISOString().slice(0, 10)}T06:00:00`;
     const result: CalendarSchedule = { targetDate: date, islands: [], hasFieldBoss: false, hasChaosGate: false, bossTimes: [], gateTimes: [], bossImage: null, gateImage: null };
     const islands = new Map<string, IslandItem>();
-
     for (const content of data) {
         const times = sortGameTimes((content.StartTimes ?? [])
             .filter(time => time >= start && time < end)
             .map(time => {
                 let [hours, minutes] = time.slice(11, 16).split(":").map(Number);
                 // Preserve the existing spawn-time display adjustment.
-                if (minutes >= 40) { hours++; minutes = 0; }
+                if (minutes >= 40 && !content.CategoryName.replace(/\s/g, "").includes("월드보스")) { hours++; minutes = 0; }
                 return `${String(hours).padStart(2, "0")}:${String(minutes).padStart(2, "0")}`;
             }));
         if (!times.length) continue;
-        if (content.CategoryName === rules.bossCategory) {
+        const category = content.CategoryName.replace(/\s/g, "");
+        if (category === "월드보스") {
+            result.worldBossTimes = sortGameTimes([...(result.worldBossTimes ?? []), ...times]);
+            result.worldBossImage ||= content.ContentsIcon;
+        } else if (category === rules.bossCategory.replace(/\s/g, "")) {
             result.bossTimes.push(...times);
             result.bossImage ||= content.ContentsIcon;
         } else if (rules.showChaosGate && content.CategoryName === "카오스게이트") {
             result.gateTimes.push(...times);
             result.gateImage ||= content.ContentsIcon;
-        } else if (content.CategoryName === "모험 섬") {
+        } else if (category === "모험섬") {
+            if (date >= PART_TWO_DATE && dynamicNames.has(content.ContentsName.replace(/\s/g, ""))) continue;
             const existing = islands.get(content.ContentsName);
             const rewards = (content.RewardItems ?? []).flatMap(group => group.Items ?? []);
             const rewardItems = [...new Map([

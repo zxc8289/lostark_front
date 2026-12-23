@@ -13,11 +13,11 @@ export const FAMILY_LABEL = { order: "질서", chaos: "혼돈" } as const;
 
 export const SUB_TYPES: readonly SubType[] = ["안정", "견고", "불변", "침식", "왜곡", "붕괴"] as const;
 
-// 레벨별 비선형 가중치 (index = Lv, 0은 미사용)
+// 2부 공개 수치(120레벨) 변화율만 기존 추천 가중치에 적용한 근사치입니다.
 export const DEALER_WEIGHT_BY_LV: Record<string, number[]> = {
-  공격력: [0, 0.029, 0.067, 0.105, 0.134, 0.172],
+  공격력: [0, 0.029, 0.067, 0.105, 0.134, 0.172].map(value => value * 6.5 / 4.4),
   "추가 피해": [0, 0.060, 0.119, 0.187, 0.239, 0.299],
-  "보스 피해": [0, 0.078, 0.156, 0.244, 0.313, 0.391],
+  "보스 피해": [0, 0.078, 0.156, 0.244, 0.313, 0.391].map(value => value * 13 / 10),
 };
 
 export const SUPPORT_WEIGHT_BY_LV: Record<string, number[]> = {

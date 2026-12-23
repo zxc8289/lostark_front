@@ -29,6 +29,7 @@ type RosterCharacter = {
     itemLevelNum: number;
     image?: string;
     combatPower?: string;
+    rewardCombatPower?: string;
     jobEngraving?: string; // 🔥 추가
     profileUrl?: string;
 };
@@ -38,6 +39,7 @@ type CharacterSummary = {
     server: string;
     itemLevel: string;
     itemLevelNum: number;
+    rewardCombatPower?: string;
     jobEngraving?: string; // 🔥 추가
     combatPower: string;
     className: string;
@@ -68,10 +70,11 @@ async function fetchCharacterProfile(charName: string, keys: string[]) {
 
 
         return {
-            combatPower: profile?.CombatPower || "0",
+            combatPower: String(profile?.CombatPower || "0"),
+            rewardCombatPower: profile?.RewardCombatPower != null ? String(profile.RewardCombatPower) : undefined,
             image: profile?.CharacterImage || undefined,
             guild: profile?.GuildName || undefined,
-            jobEngraving: arkPassive?.IsArkPassive ? arkPassive?.Title : undefined,
+            jobEngraving: [arkPassive?.CombatStyle?.Name, arkPassive?.CombatStyle, profile?.CombatStyle, arkPassive?.Title].find(v => typeof v === "string" && v.trim()),
         };
     } catch (error) {
         console.error(`❌ Profile Fetch Error (${charName}):`, error);
@@ -113,7 +116,7 @@ export async function GET(
             const lastUpdate = new Date(dbCharacter.updatedAt);
             const diffMinutes = (Date.now() - lastUpdate.getTime()) / (1000 * 60);
 
-            if (diffMinutes < CACHE_MINUTES) {
+            if (dbCharacter.schemaVersion === 2 && diffMinutes < CACHE_MINUTES) {
                 console.log(`✅ [Cache Hit] DB 데이터 반환`);
                 return NextResponse.json({ ...dbCharacter.data, source: `Cache` }, { status: 200 });
             }
@@ -138,13 +141,13 @@ export async function GET(
         console.log(`📡 원정대 ${siblingsData.length}개 캐릭터 상세 정보 요청...`);
 
         const rosterPromises = siblingsData.map(async (c) => {
-            const itemLevelNum = parseFloat((c.ItemMaxLevel || c.ItemAvgLevel || "0").replace(/,/g, ""));
+            const itemLevelNum = parseFloat((c.ItemAvgLevel || c.ItemMaxLevel || "0").replace(/,/g, ""));
             const charData: RosterCharacter = {
                 name: c.CharacterName,
                 server: c.ServerName,
                 level: c.CharacterLevel,
                 className: c.CharacterClassName,
-                itemLevel: c.ItemMaxLevel || c.ItemAvgLevel || "0.00",
+                itemLevel: c.ItemAvgLevel || c.ItemMaxLevel || "0.00",
                 itemLevelNum: itemLevelNum,
                 profileUrl: `https://lostark.game.onstove.com/Profile/Character/${encodeURIComponent(c.CharacterName)}`
             };
@@ -152,6 +155,7 @@ export async function GET(
             const profile = await fetchCharacterProfile(c.CharacterName, API_KEYS);
             if (profile) {
                 charData.combatPower = profile.combatPower;
+                charData.rewardCombatPower = profile.rewardCombatPower;
                 charData.image = profile.image;
                 charData.jobEngraving = profile.jobEngraving; // 🔥 여기에 데이터를 넣어줘야 합니다!
                 (charData as any)._tempGuild = profile.guild;
@@ -170,6 +174,7 @@ export async function GET(
             itemLevel: mainChar.itemLevel,
             itemLevelNum: mainChar.itemLevelNum,
             className: mainChar.className,
+            rewardCombatPower: mainChar.rewardCombatPower,
             combatPower: mainChar.combatPower || "0",
             jobEngraving: mainChar.jobEngraving, // 🔥 최종 결과물에도 포함
             guild: (mainChar as any)._tempGuild,
@@ -181,7 +186,7 @@ export async function GET(
         console.log(`💾 DB 저장 완료: ${nickname} (${resultData.jobEngraving || "각인없음"})`);
         await collection.updateOne(
             { name: nickname },
-            { $set: { name: nickname, data: resultData, updatedAt: new Date() } },
+            { $set: { name: nickname, data: resultData, schemaVersion: 2, updatedAt: new Date() } },
             { upsert: true }
         );
 

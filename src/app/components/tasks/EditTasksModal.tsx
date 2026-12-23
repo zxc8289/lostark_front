@@ -1,8 +1,9 @@
 // components/tasks/EditTasksModal.tsx
 "use client";
 
+import { difficultyTone } from "@/app/lib/tasks/raid-display";
 import { meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
-import { isRaidBonusAvailable, isRaidGoldEligible, raidRewardPolicy } from "@/app/lib/tasks/raid-reward-policy";
+import { getSelectedGoldRaids, isRaidBonusAvailable, isRaidGoldEligible, raidRewardPolicy, rosterItemLevel } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useEffect, useMemo, useState } from "react";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
@@ -10,6 +11,7 @@ import type { RosterCharacter } from "../AddAccount";
 import { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
 import { getGateDifficulty, getRaidGateIndices, getSelectionLabel } from "@/app/lib/tasks/raid-gates";
 import {
+    autoSelectGoldRaids,
     RAID_PRIORITY_SORT_OPTIONS,
     sortRaidEntriesByPriority,
     type RaidPrioritySortMode,
@@ -49,17 +51,11 @@ function makeDefaultPref(
     ilvl: number,
     combatPower?: string,
 ): { enabled: boolean; difficulty: DifficultyKey; gates: number[]; isBonus: boolean; isGold: boolean } {
-    const nightmare = info.difficulty["나메"];
-    const hard = info.difficulty["하드"];
-    const normal = info.difficulty["노말"];
-    const single = info.difficulty["싱글"];
-
-    const nightmareOk = !!(nightmare && meetsRaidEntryRequirements(nightmare, ilvl, combatPower));
-    const hardOk = !!(hard && meetsRaidEntryRequirements(hard, ilvl, combatPower));
-    const normalOk = !!(normal && meetsRaidEntryRequirements(normal, ilvl, combatPower));
-    const singleOk = !!(single && meetsRaidEntryRequirements(single, ilvl, combatPower));
-
-    const picked: DifficultyKey = nightmareOk ? "나메" : hardOk ? "하드" : normalOk ? "노말" : singleOk ? "싱글" : "노말";
+    const keys = Object.keys(info.difficulty) as DifficultyKey[];
+    const picked = [...keys].reverse().find(key => {
+        const d = info.difficulty[key];
+        return d && !d.pending && meetsRaidEntryRequirements(d, ilvl, combatPower);
+    }) ?? keys[0];
 
     const enabled = false;
     const gates: number[] = [];
@@ -67,17 +63,10 @@ function makeDefaultPref(
     return { enabled, difficulty: picked, gates, isBonus: false, isGold: false };
 }
 
-function getDisplayDifficulty(raidName: string, difficulty: DifficultyKey | string) {
-    if (raidName === "지평의 성당") {
-        if (difficulty === "노말") return "1단계";
-        if (difficulty === "하드") return "2단계";
-        if (difficulty === "나메") return "3단계";
-    }
-    return difficulty;
-}
+import { isPartyDifficulty, isWinterRaid, raidDifficultyLabel as getDisplayDifficulty } from "@/server/data/raids";
 
 export default function EditTasksModal({ open, onClose, character, initial, onSave }: Props) {
-    const ilvl = character.itemLevelNum ?? 0;
+    const ilvl = rosterItemLevel(character);
     const combatPower = character.combatPower;
     const [state, setState] = useState<CharacterTaskPrefs>({ raids: {} });
     const [sortMode, setSortMode] = useState<RaidPrioritySortMode>("recommended");
@@ -96,9 +85,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
         if (!open) return;
 
         const base: CharacterTaskPrefs = initial ?? { raids: {} };
-        const raids = Object.fromEntries(
-            Object.entries(base.raids ?? {}).filter(([raidName]) => !!raidInformation[raidName])
-        ) as CharacterTaskPrefs["raids"];
+        const raids = {...base.raids};
         const order = base.order?.filter((raidName) => !!raids[raidName]);
         const baseWithoutOrder = { ...base };
         delete baseWithoutOrder.order;
@@ -112,6 +99,10 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
             if (!filled.raids[raidName]) {
                 filled.raids[raidName] = makeDefaultPref(info, ilvl, character.combatPower);
             }
+        }
+        const selected = getSelectedGoldRaids(filled);
+        for (const [name, pref] of Object.entries(filled.raids)) {
+            if (isRaidGoldEligible(name) && pref.isGold && !selected.has(name)) filled.raids[name] = {...pref, isGold: false};
         }
         setState(filled);
     }, [open, initial, ilvl, character.combatPower]);
@@ -136,85 +127,12 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
         return sortRaidEntriesByPriority(entries, sortMode, ilvl);
     }, [ilvl, raidSearch, sortMode]);
 
-    const handleAutoSelect = (mode: "top3" | "all" | "none") => {
+    const handleAutoSelect = (mode: "top" | "all" | "none") => {
         setState((s) => {
+            if (mode === "top") return autoSelectGoldRaids(ilvl, s, "latest", combatPower);
             const updatedRaids = { ...s.raids };
             const raidEntries = Object.entries(raidInformation);
-
-            if (mode === "top3") {
-                const candidates: {
-                    raidName: string;
-                    difficulty: DifficultyKey;
-                    levelReq: number;
-                    gold: number;
-                }[] = [];
-
-                for (const [raidName, info] of raidEntries) {
-                    if (!isRaidGoldEligible(raidName)) continue;
-                    const nightmare = info.difficulty["나메"];
-                    const hard = info.difficulty["하드"];
-                    const normal = info.difficulty["노말"];
-                    const single = info.difficulty["싱글"];
-
-                    let pickedDiff: DifficultyKey | null = null;
-                    let levelReq = 0;
-                    let diffInfo = null;
-
-                    if (nightmare && meetsRaidEntryRequirements(nightmare, ilvl, combatPower)) {
-                        pickedDiff = "나메";
-                        levelReq = nightmare.level;
-                        diffInfo = nightmare;
-                    } else if (hard && meetsRaidEntryRequirements(hard, ilvl, combatPower)) {
-                        pickedDiff = "하드";
-                        levelReq = hard.level;
-                        diffInfo = hard;
-                    } else if (normal && meetsRaidEntryRequirements(normal, ilvl, combatPower)) {
-                        pickedDiff = "노말";
-                        levelReq = normal.level;
-                        diffInfo = normal;
-                    } else if (single && meetsRaidEntryRequirements(single, ilvl, combatPower)) {
-                        pickedDiff = "싱글";
-                        levelReq = single.level;
-                        diffInfo = single;
-                    } else {
-                        continue;
-                    }
-
-                    const totalGold = (diffInfo.gates ?? []).reduce(
-                        (sum, g) => sum + (g.gold || 0),
-                        0
-                    );
-
-                    candidates.push({ raidName, difficulty: pickedDiff, levelReq, gold: totalGold });
-                }
-
-                const selected = candidates
-                    .sort((a, b) => {
-                        const infoA = raidInformation[a.raidName];
-                        const infoB = raidInformation[b.raidName];
-                        const dateA = infoA?.releaseDate || "2000-01-01";
-                        const dateB = infoB?.releaseDate || "2000-01-01";
-
-                        if (dateA !== dateB) return dateB.localeCompare(dateA);
-                        if (b.gold !== a.gold) return b.gold - a.gold;
-                        return b.levelReq - a.levelReq;
-                    })
-                    .slice(0, raidRewardPolicy.maxGoldRaids);
-                for (const [raidName, pref] of Object.entries(updatedRaids)) {
-                    if (!isRaidGoldEligible(raidName)) continue;
-                    updatedRaids[raidName] = { ...pref, enabled: false, gates: [], isGold: false }; // 초기화 시 골드도 해제
-                }
-
-                for (const { raidName, difficulty } of selected) {
-                    updatedRaids[raidName] = {
-                        ...(updatedRaids[raidName] ?? { gates: [] }),
-                        enabled: true,
-                        difficulty,
-                        gateDifficulties: {},
-                        isGold: true,
-                    };
-                }
-            } else if (mode === "all" || mode === "none") {
+            if (mode === "all" || mode === "none") {
                 const visible = mode === "all";
                 for (const [raidName] of raidEntries) {
                     updatedRaids[raidName] = {
@@ -224,7 +142,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                     };
                 }
             }
-            return { raids: updatedRaids };
+            return { ...s, raids: updatedRaids };
         });
     };
 
@@ -242,17 +160,14 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                 Lv. {ilvl.toLocaleString()}
                             </span>
                         </div>
-                        <p className="text-xs sm:text-sm text-gray-400 leading-snug">
-                            이 캐릭터의 군단장 / 카제로스 / 어비스 / 에픽 숙제를 설정합니다.
-                        </p>
                     </div>
                 </header>
 
                 <div className="flex-1 overflow-y-auto max-h-[55vh] p-4 sm:max-h-[65vh] sm:p-5 bg-[var(--surface-121418)] custom-scrollbar">
                     <div className="mb-5 space-y-3">
                         <div className="flex gap-2 overflow-x-auto pb-1">
-                            <button onClick={() => handleAutoSelect("top3")} className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap">
-                                상위 3개
+                            <button onClick={() => handleAutoSelect("top")} className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap">
+                                상위 2개
                             </button>
                             <button onClick={() => handleAutoSelect("all")} className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap">
                                 전체 선택
@@ -316,23 +231,10 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                 <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
                                     {entries.map(([raidName, info]) => {
                                         const pref = state.raids[raidName] ?? makeDefaultPref(info, ilvl, character.combatPower);
-                                        const nightmare = info.difficulty["나메"];
-                                        const hard = info.difficulty["하드"];
-                                        const normal = info.difficulty["노말"];
-                                        const single = info.difficulty["싱글"];
-
-                                        const nightmareOk = !!(nightmare && meetsRaidEntryRequirements(nightmare, ilvl, combatPower));
-                                        const hardOk = !!(hard && meetsRaidEntryRequirements(hard, ilvl, combatPower));
-                                        const normalOk = !!(normal && meetsRaidEntryRequirements(normal, ilvl, combatPower));
-                                        const singleOk = !!(single && meetsRaidEntryRequirements(single, ilvl, combatPower));
-
-                                        const displayDiff = getDisplayDifficulty(raidName, pref.difficulty);
-                                        const curText = Object.keys(pref.gateDifficulties ?? {}).length > 0
-                                            ? getSelectionLabel(raidName, pref)
-                                            : pref.difficulty === "나메" ? (nightmare ? `${displayDiff} ${nightmare.level}` : displayDiff)
-                                            : pref.difficulty === "하드" ? (hard ? `${displayDiff} ${hard.level}` : displayDiff)
-                                                : pref.difficulty === "싱글" ? (single ? `${displayDiff} ${single.level}` : displayDiff)
-                                                    : (normal ? `${displayDiff} ${normal.level}` : displayDiff);
+                                        const options = Object.keys(info.difficulty) as DifficultyKey[];
+                                        const selectedData = info.difficulty[pref.difficulty];
+                                        const curText = getSelectionLabel(raidName, pref) + (selectedData?.pending
+                                            ? "" : selectedData ? " · Lv." + selectedData.level : " · 변경 필요");
 
                                         return (
                                             <div
@@ -431,7 +333,6 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                             [raidName]: {
                                                                                 ...prev,
                                                                                 enabled,
-                                                                                gates: [],
                                                                                 isGold: enabled ? prev.isGold : false,
                                                                                 isBonus: enabled ? prev.isBonus : false,
                                                                             },
@@ -445,15 +346,12 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                 </div>
 
                                                 <p className="mb-1 text-[11px] text-gray-500">전체 관문 난이도</p>
-                                                <div className="bg-[var(--surface-121418)] p-1 rounded-lg grid grid-cols-4 gap-1">
-                                                    {[
-                                                        { key: "싱글", info: single, ok: singleOk },
-                                                        { key: "노말", info: normal, ok: normalOk },
-                                                        { key: "하드", info: hard, ok: hardOk },
-                                                        { key: "나메", info: nightmare, ok: nightmareOk },
-                                                    ].map(({ key, info: dInfo, ok }) => {
+                                                <div className="bg-[var(--surface-121418)] p-1 rounded-lg grid grid-cols-3 gap-1">
+                                                    {options.map(key => {
+                                                        const dInfo = info.difficulty[key]!;
+                                                        const ok = dInfo.pending || meetsRaidEntryRequirements(dInfo, ilvl, combatPower);
                                                         const diffKey = key as DifficultyKey;
-                                                        const style = DIFF_STYLES[diffKey] || DIFF_STYLES["노말"];
+                                                        const style = DIFF_STYLES[difficultyTone(diffKey)] || DIFF_STYLES["노말"];
                                                         const isSelected = pref.enabled && pref.difficulty === key;
 
                                                         return (
@@ -471,7 +369,6 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                                     ...prev,
                                                                                     difficulty: key as DifficultyKey,
                                                                                     gateDifficulties: {},
-                                                                                    gates: [],
                                                                                 },
                                                                             },
                                                                         };
@@ -481,7 +378,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                             >
                                                                 {!ok && <Lock size={10} />}
                                                                 {getDisplayDifficulty(raidName, key)}
-                                                                {dInfo && <span className={`opacity-60 text-[9px] sm:text-[10px]`}>{dInfo.level}</span>}
+                                                                {!dInfo.pending && <span className={`opacity-60 text-[9px] sm:text-[10px]`}>{dInfo.level} {dInfo.entryCombatPower ? " · 전투력 " + dInfo.entryCombatPower : ""}</span>}
                                                             </button>
                                                         );
                                                     })}
@@ -492,11 +389,12 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                         {getRaidGateIndices(raidName).map(gate => (
                                                             <div key={gate} className="flex items-center gap-2">
                                                                 <span className="w-12 shrink-0 text-xs text-gray-300">{gate}관문</span>
-                                                                <div className="grid flex-1 grid-cols-4 gap-1">
-                                                                    {(["싱글", "노말", "하드", "나메"] as DifficultyKey[]).map(key => {
+                                                                <div className="grid flex-1 grid-cols-3 gap-1">
+                                                                    {options.map(key => {
                                                                         const data = info.difficulty[key];
-                                                                        const available = !!data?.gates.some(item => item.index === gate)
-                                                                            && meetsRaidEntryRequirements(data, ilvl, combatPower);
+                                                                        const sameMode = !isWinterRaid(raidName) || isPartyDifficulty(raidName, key) === isPartyDifficulty(raidName, pref.difficulty);
+                                                                        const available = sameMode && !!data?.gates.some(item => item.index === gate)
+                                                                            && (data.pending || meetsRaidEntryRequirements(data, ilvl, combatPower));
                                                                         const selected = getGateDifficulty(pref, gate) === key;
                                                                         return (
                                                                             <button
@@ -515,12 +413,11 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                                                     ...previous.gateDifficulties,
                                                                                                     [gate]: key,
                                                                                                 },
-                                                                                                gates: [],
                                                                                             },
                                                                                         },
                                                                                     };
                                                                                 })}
-                                                                                className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? DIFF_STYLES[key].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
+                                                                                className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? DIFF_STYLES[difficultyTone(key)].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
                                                                             >
                                                                                 {getDisplayDifficulty(raidName, key)}
                                                                             </button>
@@ -551,7 +448,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                     </div>
 
                     <button
-                        onClick={() => onSave(state)}
+                        onClick={() => onSave({...state, order: [...new Set([...(state.order ?? []), ...Object.keys(state.raids).filter(name => state.raids[name].enabled)])]})}
                         className="w-full sm:w-auto px-6 h-10 rounded-lg bg-[#5B69FF] hover:bg-[#4A57E6] text-white text-sm font-bold transition-all active:scale-95 flex items-center justify-center"
                     >
                         설정 완료 ({enabledCount})

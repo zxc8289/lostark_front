@@ -4,8 +4,8 @@ export type GeneralTaskStatus = {
     restGauge: number;
     period: "DAILY" | "WEEKLY";
 
-    // 체크할 때 실제로 소모한 휴식게이지
-    // 예: restGauge 20에서 체크하면 0, restGauge 40 이상에서 체크하면 40
+    // 의뢰 취소 시 소모한 휴식과 직접 수행 횟수를 복원합니다.
+    runs?: { used: number; dispatched: boolean; failed?: boolean }[];
     usedRestGauge?: number;
 };
 
@@ -30,22 +30,60 @@ const TASK_DEFINITIONS: Record<string, GeneralTaskDefinition> = {
     "할의 모래시계": { period: "WEEKLY", maxRuns: 1, singleCheck: true },
     "에포나 의뢰": { period: "DAILY", maxRuns: 3 },
     "카오스 던전": { period: "DAILY", maxRuns: 1, restGauge: true },
-    "모험가 의뢰": { period: "DAILY", maxRuns: 5 },
+    "모험가 의뢰": { period: "DAILY", maxRuns: 5, restGauge: true, singleCheck: true },
+    "아제나 추가": { period: "DAILY", maxRuns: 1 },
+    "아르케 추가": { period: "DAILY", maxRuns: 1 },
+    "동료 원정대 파견": { period: "DAILY", maxRuns: 1 },
+    "모험 섬": { period: "DAILY", maxRuns: 1 },
+    "월드 보스": { period: "WEEKLY", maxRuns: 1 },
+    "가디언 프론티어": { period: "WEEKLY", maxRuns: 1 },
+    "황금 나침반": { period: "WEEKLY", maxRuns: 1 },
+    "원정대 나침반": { period: "WEEKLY", maxRuns: 1 },
+    "낙원 천상": { period: "WEEKLY", maxRuns: 5, singleCheck: true },
 };
 
 export function getGeneralTaskPolicy(winterEnabled: boolean) {
     return {
         columns: winterEnabled
-            ? ["모험가 의뢰", "낙원의 문"]
+            ? ["모험가 의뢰", "가디언 프론티어", "낙원 천상", "황금 나침반", "아제나 추가"]
             : ["혼돈의 균열", "가디언 토벌", "낙원의 문", "할의 모래시계"],
         archived: new Set(winterEnabled
-            ? ["혼돈의 균열", "가디언 토벌", "할의 모래시계", "에포나 의뢰", "카오스 던전", "쿠르잔 전선", "카오스게이트"]
+            ? ["낙원의 문", "에브니 큐브", "혼돈의 균열", "가디언 토벌", "할의 모래시계", "에포나 의뢰", "카오스 던전", "쿠르잔 전선", "카오스게이트"]
             : []),
     };
 }
 
-// 모험가 의뢰의 정식 집계 범위 및 휴식 규칙을 확인한 뒤 전환합니다.
-export const generalTaskPolicy = getGeneralTaskPolicy(false);
+export const generalTaskPolicy = getGeneralTaskPolicy(true);
+
+export const clampRequestRest = (n: number) => Math.min(10, Math.max(0, Math.round(n * 2) / 2));
+
+// One check covers the whole task. Preserve the underlying run history for rest and undo.
+export function toggleGeneralTask(taskName: string, current = getDefaultTaskStatus(taskName)) {
+    const maxRuns = TASK_DEFINITIONS[taskName]?.maxRuns ?? current.maxRuns;
+    return changeTaskRuns(taskName, { ...current, maxRuns }, current.completedRuns > 0 ? 0 : maxRuns);
+}
+
+export function changeTaskRuns(taskName: string, current: GeneralTaskStatus, count: number, dispatched = false, failed = false): GeneralTaskStatus {
+    const completedRuns = Math.min(current.maxRuns, Math.max(0, count));
+    if (taskName !== "모험가 의뢰") return { ...current, completedRuns };
+    const runs = Array.from({ length: current.completedRuns }, (_, i) =>
+        current.runs?.[i] ?? { used: 0, dispatched: false });
+    let restGauge = current.restGauge;
+    while (runs.length > completedRuns) restGauge += runs.pop()!.used;
+    while (runs.length < completedRuns) {
+        const used = !failed && restGauge >= 1 ? 1 : 0;
+        runs.push({ used, dispatched, failed });
+        restGauge -= used;
+    }
+    return { ...current, restGauge: clampRequestRest(restGauge), completedRuns, runs };
+}
+
+export function countDirectRequests(tasks: GeneralTasksData, names: string[]) {
+    return [...new Set(names)].reduce((sum, name) => {
+        const task = tasks[name]?.["모험가 의뢰"];
+        return sum + (task?.completedRuns ?? 0) - (task?.runs?.filter(r => r.dispatched || r.failed).length ?? 0);
+    }, 0);
+}
 
 const DAILY_REST_GAIN = 20;
 const MIN_REST_GAUGE = 0;
@@ -163,6 +201,14 @@ export function calculateAllGeneralTasks(
             const task = nextTasks[charName][taskName];
 
             if (task.period === "DAILY" && passedDays > 0) {
+                if (taskName === "모험가 의뢰") {
+                    const missed = Math.max(0, 5 * passedDays - task.completedRuns);
+                    task.restGauge = clampRequestRest(task.restGauge + missed * 0.5);
+                    task.completedRuns = 0;
+                    task.runs = [];
+                    task.usedRestGauge = 0;
+                    continue;
+                }
                 // 에포나는 휴식게이지 없이 일일 체크만 초기화
                 if (taskName === "에포나 의뢰") {
                     task.completedRuns = 0;

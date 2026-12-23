@@ -1,6 +1,6 @@
 "use client";
 
-import { CRAFT_MARKET_ITEMS, CRAFT_RECIPES as RECIPES, type CraftRecipe } from "@/app/lib/calculators/craft-recipes";
+import { CRAFT_OUTPUTS, CRAFT_MARKET_ITEMS, winterRecipe, type CraftRecipe } from "@/app/lib/calculators/craft-recipes";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { Fragment, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {
@@ -20,10 +20,10 @@ type Settings = {
 
 type PriceMap = Record<string, string>;
 
-const PRICE_STORAGE_KEY = "loacheck_craft_calculator_prices";
+const PRICE_STORAGE_KEY = "loacheck_craft_prices_part2";
 const SETTINGS_STORAGE_KEY = "loacheck_craft_calculator_settings";
 
-const GROUPS = ["전체", ...new Set(RECIPES.map((recipe) => recipe.group))];
+const GROUPS = ["전체", ...CRAFT_OUTPUTS];
 
 const DEFAULT_SETTINGS: Settings = {
     saleFeeRate: "5",
@@ -62,6 +62,7 @@ function normalizeSettings(value: unknown): Settings {
 }
 
 export default function CraftCalculatorPage() {
+    const [formula, setFormula] = useState<Record<string, string>>({});
     const [prices, setPrices] = useState<PriceMap>(() => normalizePriceMap(null));
     const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
     const [selectedGroup, setSelectedGroup] = useState<(typeof GROUPS)[number]>("전체");
@@ -73,6 +74,7 @@ export default function CraftCalculatorPage() {
 
     useEffect(() => {
         try {
+            setFormula(JSON.parse(localStorage.getItem("loacheck_craft_formula_part2") || "{}") ?? {});
             const savedPrices = localStorage.getItem(PRICE_STORAGE_KEY);
             const savedSettings = localStorage.getItem(SETTINGS_STORAGE_KEY);
 
@@ -87,10 +89,11 @@ export default function CraftCalculatorPage() {
         if (!loaded) return;
 
         try {
-            localStorage.setItem(PRICE_STORAGE_KEY, JSON.stringify(prices));
+            localStorage.setItem("loacheck_craft_formula_part2", JSON.stringify(formula));
+        localStorage.setItem(PRICE_STORAGE_KEY, JSON.stringify(prices));
             localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
         } catch { }
-    }, [prices, settings, loaded]);
+    }, [prices, settings, loaded, formula]);
 
     const fetchCraftPrices = async () => {
         setIsFetchingPrices(true);
@@ -106,9 +109,9 @@ export default function CraftCalculatorPage() {
             const data = await response.json();
             const nextPrices = normalizePriceMap(data?.prices);
 
-            setPrices((prev) => ({ ...prev, ...nextPrices }));
+            setPrices((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(nextPrices).filter(([, value]) => !!value)) }));
             setUpdatedAt(data?.updatedAt ?? new Date().toISOString());
-            setPriceStatus("융화 재료와 생활 재료 시세를 불러왔습니다.");
+            setPriceStatus(Object.values(nextPrices).every(Boolean) ? "시세를 불러왔습니다." : "확인되지 않은 단가는 직접 입력하세요.");
         } catch (error) {
             console.error(error);
             setPriceStatus("시세를 불러오지 못했습니다. 판매가와 재료 시세를 직접 수정할 수 있습니다.");
@@ -127,12 +130,12 @@ export default function CraftCalculatorPage() {
         const craftDiscountRate = Math.min(100, Math.max(0, parseGold(settings.craftDiscountRate)));
         const greatSuccessRate = Math.min(100, Math.max(0, parseGold(settings.greatSuccessRate)));
 
-        return RECIPES.map((recipe) => {
+        return CRAFT_OUTPUTS.map(name => winterRecipe(formula, name)).map((recipe) => {
             const unitPrice = parseGold(prices[recipe.outputItem] ?? "");
             const hasOutputPrice = unitPrice > 0;
             const hasMaterialPrices = recipe.materials.every((material) => parseGold(prices[material.name] ?? "") > 0);
-            const canCalculate = hasOutputPrice && hasMaterialPrices;
-            const materialCost = recipe.materials.reduce(
+            const canCalculate = hasOutputPrice && hasMaterialPrices && recipe.outputCount > 0 && recipe.materials[0].quantity > 0 && !!formula[recipe.name + "fee"] && recipe.activity > 0;
+            const materialCost = parseGold(formula[recipe.name + "extra"] ?? "") + recipe.materials.reduce(
                 (sum, material) => sum + parseGold(prices[material.name] ?? "") * material.quantity,
                 0
             );
@@ -150,8 +153,8 @@ export default function CraftCalculatorPage() {
             const recommendation =
                 !canCalculate
                     ? {
-                        label: "시세 확인 필요",
-                        detail: "재료 시세 부족",
+                        label: "제작 정보 필요",
+                        detail: "수량·활동력·제작비·시세 확인",
                         tone: "bg-amber-500/10 text-amber-300",
                     }
                     : bestProfit < 0
@@ -189,7 +192,7 @@ export default function CraftCalculatorPage() {
         })
             .filter((row) => selectedGroup === "전체" || row.recipe.group === selectedGroup)
             .sort((a, b) => b.saleProfit - a.saleProfit);
-    }, [prices, selectedGroup, settings]);
+    }, [prices, selectedGroup, settings, formula]);
 
     const bestSaleRow = rows.find((row) => row.canCalculate && row.saleProfit >= 0) ?? rows.find((row) => row.canCalculate) ?? rows[0];
     const profitableCount = rows.filter((row) => row.canCalculate && row.saleProfit >= 0).length;
@@ -199,6 +202,7 @@ export default function CraftCalculatorPage() {
         setExpandedRecipeId((prev) => (prev === recipeId ? null : recipeId));
     };
     const reset = () => {
+        setFormula({});
         setPrices(normalizePriceMap(null));
         setSettings(DEFAULT_SETTINGS);
         setSelectedGroup("전체");
@@ -217,10 +221,10 @@ export default function CraftCalculatorPage() {
                             <span>영지 제작 계산 도구</span>
                         </div>
                         <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                            오레하 제작 수익 계산기
+                            영지 제작 수익 계산기
                         </h1>
                         <p className="max-w-3xl break-keep text-sm leading-relaxed text-gray-400">
-                            원정대 영지에서 제작하는 오레하와 아비도스 융화 재료의 시세, 제작비, 판매 수수료를 기준으로
+                            원정대 영지에서 제작하는 루멘테르 융화 재료와 마력핵의 시세, 제작비, 판매 수수료를 기준으로
                             직접 사용할 때와 판매할 때의 손익을 비교합니다.
                         </p>
                     </div>
@@ -307,6 +311,21 @@ export default function CraftCalculatorPage() {
                     </aside>
 
                     <main className="min-w-0 space-y-5">
+                    <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5">
+                        <h2 className="font-bold">영지 제작식 · 1회 기준</h2>
+                        <NumberInput label="생명의 결정 단가" suffix="G" value={prices["생명의 결정"] ?? ""}
+                            onChange={value => setPrices(old => ({...old, "생명의 결정": value}))}/>
+                        {CRAFT_OUTPUTS.map(name => <details key={name} open={name === CRAFT_OUTPUTS[0]}>
+                            <summary className="cursor-pointer text-sm font-medium">{name}</summary>
+                            <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+                                {[["output","제작 수량","개"],["cost","생명의 결정","개"],["fee","기본 제작비","G"],["activity","활동력","점"],["extra","추가 재료비","G"]].map(([key,label,suffix]) =>
+                                    <NumberInput key={key} label={label} suffix={suffix} value={formula[name + key] ?? ""}
+                                        onChange={value => setFormula(old => ({...old, [name + key]: value}))}/>)}
+                                <NumberInput label="완성품 단가" suffix="G" value={prices[name] ?? ""}
+                                    onChange={value => setPrices(old => ({...old, [name]: value}))}/>
+                            </div>
+                        </details>)}
+                    </section>
                         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <SummaryCard
                                 label="직접사용 추천"

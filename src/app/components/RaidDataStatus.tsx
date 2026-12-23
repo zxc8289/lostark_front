@@ -1,8 +1,9 @@
 import Link from "next/link";
 import { getRaidEvidence } from "../lib/data-evidence";
-import type { DifficultyKey } from "@/server/data/raids";
+import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 
 export default function RaidDataStatus({ raid, difficulty }: { raid: string; difficulty: DifficultyKey }) {
+  if (raidInformation[raid]?.difficulty[difficulty]?.previous) return null;
   const evidence = getRaidEvidence(raid, difficulty);
   return <aside aria-label="선택한 레이드 자료 상태" className="rounded-none border-y border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] px-5 py-4 text-xs leading-6 text-gray-400 sm:rounded-xl sm:border">
     <p className="font-medium text-gray-200">{raid} · {difficulty} 자료 기준</p>

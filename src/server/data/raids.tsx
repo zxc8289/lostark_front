@@ -1,7 +1,7 @@
 // raidInformation.ts
 
 export type RaidKind = "군단장" | "카제로스" | "어비스" | "에픽" | "그림자";
-export type DifficultyKey = "노말" | "하드" | "나메" | "싱글";
+export type DifficultyKey = "노말" | "하드" | "나메" | "싱글" | "마스터" | "동료 하드" | "동료 마스터";
 
 export type RaidGate = {
     index: number;
@@ -14,7 +14,9 @@ export type RaidGate = {
     bonusRewards: string;  // 더보기 보상
 };
 
-type Difficulty = {
+export type Difficulty = {
+    pending?: boolean;
+    previous?: boolean;
     level: number;
     entryCombatPower?: number;
     gold: number;
@@ -22,7 +24,7 @@ type Difficulty = {
     gates: RaidGate[]
 };
 
-export const raidInformation: Record<
+export const historicalRaids: Record<
     string,
     {
         kind: RaidKind;
@@ -681,3 +683,57 @@ export const raidInformation: Record<
         },
     },
 };
+
+// Keep old keys for stored checklists and dated examples. Updated rows take precedence over matching historical difficulties.
+export const WINTER_RAIDS = ["세르카", "벨가르딘", "지평의 성당"] as const;
+type WinterRaid = typeof WINTER_RAIDS[number];
+type VerifiedDifficulty = Omit<Difficulty, "pending" | "previous" | "gold" | "boundGold" | "entryCombatPower"> & {
+    entryCombatPower: number;
+    gates: (RaidGate & { characterBoundGold: number })[];
+};
+export const winterRewards: Record<WinterRaid, Partial<Record<DifficultyKey, VerifiedDifficulty>>> = {
+    "세르카": {},
+    "벨가르딘": {},
+    "지평의 성당": {},
+};
+
+export function isWinterRaid(name: string): name is WinterRaid {
+    return WINTER_RAIDS.some(raid => raid === name);
+}
+
+export function isPartyDifficulty(raid: string, key: string) {
+    return isWinterRaid(raid) ? ["하드", "마스터", "나메"].includes(key) : key !== "싱글";
+}
+
+export function raidDifficultyLabel(raid: string, key: string) {
+    if (!isWinterRaid(raid)) return key;
+    if (key === "싱글" || (raid === "지평의 성당" && key === "나메")) return "기존 " + key;
+    if (key === "노말") return "동료 노말";
+    return isPartyDifficulty(raid, key) ? "파티 " + (key === "나메" ? "나이트메어" : key) : key;
+}
+
+function newDifficulty(raid: WinterRaid, key: DifficultyKey): Difficulty {
+    const data = winterRewards[raid][key];
+    if (data) return {
+        ...data,
+        gold: data.gates.reduce((sum, gate) => sum + gate.gold, 0),
+        boundGold: data.gates.reduce((sum, gate) => sum + gate.boundGold, 0),
+    };
+    const previous = historicalRaids[raid].difficulty[key];
+    if (previous) return { ...previous, previous: true };
+    // New modes without a matching reward table can still be checked off.
+    return { pending: true, level: 0, gold: 0, boundGold: 0,
+        gates: Array.from({length: historicalRaids[raid].gates}, (_, i) => ({
+            index: i + 1, name: (i + 1) + "관문", gold: 0, boundGold: 0, bonusCost: 0, rewards: "", bonusRewards: "",
+        })),
+    };
+}
+
+export const raidInformation: typeof historicalRaids = Object.fromEntries(
+    Object.entries(historicalRaids).map(([name, raid]) => {
+        if (!isWinterRaid(name)) return [name, raid];
+        const keys: DifficultyKey[] = ["노말", "동료 하드", "동료 마스터", "하드", "마스터"];
+        if (name !== "지평의 성당") keys.push("나메");
+        return [name, {...raid, difficulty: Object.fromEntries(keys.map(key => [key, newDifficulty(name, key)]))}];
+    }),
+);

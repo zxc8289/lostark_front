@@ -1,6 +1,6 @@
 "use client";
 
-import { useState, useEffect, useCallback } from "react";
+import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
 import { useGlobalWebSocket } from "@/app/components/WebSocketProvider";
@@ -8,18 +8,18 @@ import { Check, RefreshCcw, Settings, X } from "lucide-react";
 import GeneralTaskTable from "../../GeneralTaskTable";
 import {
     calculateAllGeneralTasks,
-    clampRestGauge,
+    clampRequestRest, toggleGeneralTask,
     generalTaskPolicy,
     getDefaultTaskStatus,
     isRestGaugeTask,
-    REST_COST_PER_RUN,
+
     GeneralTasksData,
     LocalGeneralStorage,
 } from "@/app/lib/tasks/general-task-utils";
 
 const LOCAL_STORAGE_KEY = "loa_general_tasks";
 
-const REST_GAUGE_OPTIONS = [0, 20, 40, 60, 80, 100, 120, 140, 160, 180, 200];
+const REST_GAUGE_OPTIONS = Array.from({ length: 21 }, (_, i) => i / 2);
 
 type RestGaugeEditorTarget = {
     charName: string;
@@ -43,7 +43,7 @@ const normalizeLastUpdated = (value: unknown): number => {
 
 export default function GeneralTaskTab() {
     const {
-        visibleRoster,
+        visibleRoster, currentActiveAccount,
         isDragEnabled,
         setRosterOrder,
         usingDemo,
@@ -75,6 +75,10 @@ export default function GeneralTaskTab() {
     const [taskColumns, setTaskColumns] = useState(() => [...generalTaskPolicy.columns]);
 
     const [tasksByChar, setTasksByChar] = useState<GeneralTasksData>({});
+    const [loadError, setLoadError] = useState(false);
+    const [saveError, setSaveError] = useState(false);
+    const lastUpdate = useRef(Date.now());
+    const queue = useRef(Promise.resolve());
     const [isLoaded, setIsLoaded] = useState(false);
 
     const [restGaugeEditor, setRestGaugeEditor] =
@@ -84,29 +88,34 @@ export default function GeneralTaskTab() {
         async (newTasks: GeneralTasksData) => {
             const now = Date.now();
 
+            lastUpdate.current = now;
             setTasksByChar(newTasks);
 
             if (isAuthed) {
-                fetch("/api/general-tasks", {
-                    method: "POST",
-                    headers: { "Content-Type": "application/json" },
-                    body: JSON.stringify({
-                        lastUpdated: now,
-                        tasks: newTasks,
-                    }),
-                }).catch((e) => console.error("Save error", e));
-
-                if (session?.user && sendMessage) {
-                    const userId =
-                        (session.user as any).id ||
-                        (session.user as any).userId;
-
-                    sendMessage({
-                        type: "generalTaskUpdate",
-                        userId,
-                        tasksByChar: newTasks,
+                queue.current = queue.current.then(async () => {
+                    const response = await fetch("/api/general-tasks", {
+                        method: "POST",
+                        headers: { "Content-Type": "application/json" },
+                        body: JSON.stringify({
+                            lastUpdated: now,
+                            tasks: newTasks,
+                        }),
                     });
-                }
+                    if (!response.ok) throw new Error("Save failed");
+                    setSaveError(false);
+
+                    if (session?.user && sendMessage) {
+                        const userId =
+                            (session.user as any).id ||
+                            (session.user as any).userId;
+
+                        sendMessage({
+                            type: "generalTaskUpdate",
+                            userId,
+                            tasksByChar: newTasks,
+                        });
+                    }
+                }).catch(() => setSaveError(true));
             } else {
                 localStorage.setItem(
                     LOCAL_STORAGE_KEY,
@@ -135,6 +144,7 @@ export default function GeneralTaskTab() {
                     msg.type === "generalTaskUpdate" &&
                     msg.userId === myUserId
                 ) {
+                    lastUpdate.current = Date.now();
                     setTasksByChar(msg.tasksByChar);
                 }
             } catch (e) {
@@ -152,118 +162,65 @@ export default function GeneralTaskTab() {
     useEffect(() => {
         if (status === "loading") return;
 
+        let cancelled = false;
+        setIsLoaded(false);
+        setLoadError(false);
         const loadData = async () => {
+            let raw;
             if (isAuthed) {
-                try {
-                    const res = await fetch("/api/general-tasks", {
-                        cache: "no-store",
-                    });
-
-                    if (res.ok) {
-                        const dbData = await res.json();
-
-                        if (dbData && dbData.tasks) {
-                            const parsed: LocalGeneralStorage = {
-                                lastUpdated: normalizeLastUpdated(
-                                    dbData.lastUpdated ??
-                                    dbData.updatedAt ??
-                                    dbData.updated_at
-                                ),
-                                tasks: dbData.tasks,
-                            };
-
-                            const updatedData = calculateAllGeneralTasks(parsed);
-
-                            setTasksByChar(updatedData.tasks);
-
-                            if (parsed.lastUpdated !== updatedData.lastUpdated) {
-                                await saveTasks(updatedData.tasks);
-                            }
-                        }
-                    }
-                } catch (e) {
-                    console.error("DB Fetch Error", e);
-                }
+                const response = await fetch("/api/general-tasks", {cache: "no-store"});
+                if (!response.ok) throw new Error("Load failed");
+                raw = await response.json();
             } else {
                 const saved = localStorage.getItem(LOCAL_STORAGE_KEY);
-
-                if (saved) {
-                    try {
-                        const parsed: LocalGeneralStorage = JSON.parse(saved);
-                        const updatedData = calculateAllGeneralTasks(parsed);
-
-                        setTasksByChar(updatedData.tasks);
-
-                        if (parsed.lastUpdated !== updatedData.lastUpdated) {
-                            localStorage.setItem(
-                                LOCAL_STORAGE_KEY,
-                                JSON.stringify(updatedData)
-                            );
-                        }
-                    } catch (e) {
-                        console.error("Local Storage Parse Error", e);
-                    }
-                }
+                raw = saved ? JSON.parse(saved) : {tasks: {}, lastUpdated: Date.now()};
             }
-
+            if (cancelled) return;
+            if (!raw?.tasks || Array.isArray(raw.tasks) || typeof raw.tasks !== "object") throw new Error("Invalid tasks");
+            const saved: LocalGeneralStorage = {
+                lastUpdated: normalizeLastUpdated(raw.lastUpdated ?? raw.updatedAt ?? raw.updated_at),
+                tasks: raw.tasks,
+            };
+            const updated = calculateAllGeneralTasks(saved);
+            lastUpdate.current = updated.lastUpdated;
+            setTasksByChar(updated.tasks);
+            if (!isAuthed && updated !== saved) localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
             setIsLoaded(true);
         };
+        loadData().catch(() => { if (!cancelled) setLoadError(true); });
+        return () => { cancelled = true; };
+    }, [isAuthed, status, session?.user?.email]);
 
-        loadData();
-    }, [isAuthed, status, saveTasks]);
+    useEffect(() => {
+        if (!isLoaded || loadError) return;
+        const refresh = () => {
+            const saved = { lastUpdated: lastUpdate.current, tasks: tasksByChar };
+            const updated = calculateAllGeneralTasks(saved);
+            if (updated !== saved) void saveTasks(updated.tasks);
+        };
+        const timer = window.setInterval(refresh, 30000);
+        window.addEventListener("focus", refresh);
+        return () => {
+            window.clearInterval(timer);
+            window.removeEventListener("focus", refresh);
+        };
+    }, [isLoaded, loadError, tasksByChar, saveTasks]);
 
-    const handleToggleTask = (
-        charName: string,
-        taskName: string,
-        runIndex: number
-    ) => {
-        const charTasks = tasksByChar[charName] || {};
-
-        const currentTask =
-            charTasks[taskName] || getDefaultTaskStatus(taskName);
-
-        const isCurrentlyChecked = runIndex < currentTask.completedRuns;
-        const newCompleted = isCurrentlyChecked ? runIndex : runIndex + 1;
-
-        let nextRestGauge = currentTask.restGauge ?? 0;
-        let nextUsedRestGauge = currentTask.usedRestGauge ?? 0;
-
-        if (isRestGaugeTask(taskName)) {
-            if (isCurrentlyChecked) {
-                // 체크해제 시 실제로 소모했던 휴식게이지만 복구
-                nextRestGauge = clampRestGauge(nextRestGauge + nextUsedRestGauge);
-                nextUsedRestGauge = 0;
-            } else {
-                // 휴식게이지가 40 이상일 때만 40 소모
-                // 0~39면 인게임에서도 휴식게이지 소모가 없으므로 그대로 둠
-                const consumeGauge =
-                    nextRestGauge >= REST_COST_PER_RUN ? REST_COST_PER_RUN : 0;
-
-                nextRestGauge = clampRestGauge(nextRestGauge - consumeGauge);
-                nextUsedRestGauge = consumeGauge;
-            }
-        }
-
-        const newTasks: GeneralTasksData = {
-            ...tasksByChar,
+    const handleToggleTask = (charName: string, taskName: string) => {
+        const latest = calculateAllGeneralTasks({ lastUpdated: lastUpdate.current, tasks: tasksByChar }).tasks;
+        const charTasks = latest[charName] ?? {};
+        void saveTasks({
+            ...latest,
             [charName]: {
                 ...charTasks,
-                [taskName]: {
-                    ...currentTask,
-                    completedRuns: newCompleted,
-                    restGauge: nextRestGauge,
-                    usedRestGauge: nextUsedRestGauge,
-                },
+                [taskName]: toggleGeneralTask(taskName, charTasks[taskName]),
             },
-        };
-
-        saveTasks(newTasks);
+        });
     };
 
     const handleOpenRestGaugeEditor = (
         charName: string,
         taskName: string,
-        _newGaugeFromTable?: number
     ) => {
         if (!isRestGaugeTask(taskName)) return;
 
@@ -278,22 +235,22 @@ export default function GeneralTaskTab() {
 
         const { charName, taskName } = restGaugeEditor;
 
-        const charTasks = tasksByChar[charName] || {};
+        const latest = calculateAllGeneralTasks({ lastUpdated: lastUpdate.current, tasks: tasksByChar }).tasks;
+        const charTasks = latest[charName] || {};
         const currentTask =
             charTasks[taskName] || getDefaultTaskStatus(taskName);
 
-        const normalizedGauge = clampRestGauge(newGauge);
+        const normalizedGauge = clampRequestRest(newGauge);
 
         const newTasks: GeneralTasksData = {
-            ...tasksByChar,
+            ...latest,
             [charName]: {
                 ...charTasks,
                 [taskName]: {
                     ...currentTask,
                     restGauge: normalizedGauge,
 
-                    // 수동 보정 시 이전 체크 소모값 제거
-                    // 예: usedRestGauge 40이 남아있으면 체크해제 때 40이 잘못 복구될 수 있음
+                    runs: currentTask.runs?.map(run => ({ ...run, used: 0 })),
                     usedRestGauge: 0,
                 },
             },
@@ -303,8 +260,18 @@ export default function GeneralTaskTab() {
         setRestGaugeEditor(null);
     };
 
+    const accountKey = "@account:" + (currentActiveAccount?.id ?? "demo");
+    const members: {name: string; server: string}[] = currentActiveAccount?.summary?.roster ?? [];
+    const servers = [...new Set(members.map(c => c.server))];
+    const sharedTask = (key: string, name: string) => {
+        const done = !!tasksByChar[key]?.[name]?.completedRuns;
+        return <button key={name} type="button" aria-pressed={done}
+            className={`rounded-md border px-3 py-2 text-xs ${done ? "bg-indigo-600 border-indigo-400 text-white" : "border-gray-600 text-gray-300"}`}
+            onClick={() => handleToggleTask(key, name)}>{done ? "✓ " : ""}{name}</button>;
+    };
     const isDataLoading = status === "loading" || !isLoaded || showInitialLoading;
 
+    if (loadError) return <p role="alert" className="p-4 text-amber-300">기존 기록을 불러오지 못해 저장을 중단했습니다. 새로고침 후 다시 시도하세요.</p>;
     if (isDataLoading) {
         return (
             <div className="w-full flex flex-col gap-4">
@@ -342,7 +309,7 @@ export default function GeneralTaskTab() {
             ? tasksByChar[restGaugeEditor.charName]?.[restGaugeEditor.taskName]
             : null;
 
-    const editingGauge = clampRestGauge(editingTask?.restGauge ?? 0);
+    const editingGauge = clampRequestRest(editingTask?.restGauge ?? 0);
 
     return (
         <div className="w-full flex flex-col gap-4">
@@ -519,6 +486,7 @@ export default function GeneralTaskTab() {
                 </div>
             </div>
 
+            {saveError && <button type="button" className="p-3 text-amber-300" onClick={() => saveTasks(tasksByChar)}>저장 실패 · 다시 저장</button>}
             <GeneralTaskTable
                 roster={visibleRoster}
                 taskColumns={taskColumns}
@@ -534,6 +502,17 @@ export default function GeneralTaskTab() {
                 onReorderRoster={(newOrder) => setRosterOrder?.(newOrder)}
                 onUpdateRestGauge={handleOpenRestGaugeEditor}
             />
+
+            {!isAllView && <details className="space-y-2 rounded-lg border border-[var(--overlay-ink)]/10 p-3 text-xs text-gray-400">
+                    <summary className="cursor-pointer font-medium text-gray-300">계정·원정대 공통 숙제</summary>
+                <div className="flex flex-wrap items-center gap-2"><strong>계정 공통</strong>
+                        {["월드 보스", "모험 섬"].map(name => sharedTask(accountKey, name))}
+                    </div>
+                    {servers.map(server => <div key={server} className="flex flex-wrap items-center gap-2">
+                        <strong>{server} 원정대</strong>
+                        {["아르케 추가", "동료 원정대 파견", "원정대 나침반"].map(name => sharedTask(accountKey + ":" + server, name))}
+                    </div>)}
+            </details>}
 
             {restGaugeEditor && (
                 <div
@@ -576,18 +555,18 @@ export default function GeneralTaskTab() {
                                     <span className="text-lg font-black text-white tabular-nums">
                                         {editingGauge}
                                         <span className="text-sm text-gray-500 font-bold">
-                                            {" "} / 200
+                                            {" "} / 10
                                         </span>
                                     </span>
                                 </div>
 
                                 <div className="flex gap-1.5">
                                     {[0, 1, 2, 3, 4].map((i) => {
-                                        const barMax = (i + 1) * 40;
-                                        const barMin = i * 40;
+                                        const barMax = (i + 1) * 2;
+                                        const barMin = i * 2;
                                         const isFilled = editingGauge >= barMax;
                                         const isPartial =
-                                            editingGauge >= barMin + 10 &&
+                                            editingGauge >= barMin + 0.5 &&
                                             editingGauge < barMax;
 
                                         return (

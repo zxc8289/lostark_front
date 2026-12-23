@@ -1,4 +1,4 @@
-import { raidInformation, type RaidGate } from "@/server/data/raids";
+import { WINTER_RAIDS, raidInformation, type RaidGate } from "@/server/data/raids";
 import type { CharacterTaskPrefs } from "./raid-prefs";
 
 type RaidRewardPolicy = {
@@ -8,15 +8,14 @@ type RaidRewardPolicy = {
     characterBoundForUndesignated: boolean;
 };
 
-// 패치노트와 인게임 보상표를 반영한 뒤 확정 횟수로 전환합니다.
-const verifiedWinterGoldRaidLimit: number | null = null;
+const verifiedWinterGoldRaidLimit = 2;
 
 export function getRaidRewardPolicy(winterGoldRaidLimit: number | null): RaidRewardPolicy {
     if (winterGoldRaidLimit === null) {
         return { maxGoldRaids: 3, characterBoundForUndesignated: false };
     }
 
-    const endContent = ["세르카", "벨가르딘", "지평의 성당"];
+    const endContent = WINTER_RAIDS;
     return {
         maxGoldRaids: winterGoldRaidLimit,
         goldRaidNames: endContent,
@@ -49,8 +48,23 @@ export function getRaidGoldMode(
         : "none";
 }
 
-export function countGoldDesignations(designations: Record<string, boolean>, roster: readonly { name: string }[]) {
-    return new Set(roster.filter(({ name }) => designations[name]).map(({ name }) => name)).size;
+type GoldRosterCharacter = { name: string; itemLevelNum?: number; itemLevel?: string };
+
+export function rosterItemLevel(character: GoldRosterCharacter) {
+    return character.itemLevelNum || Number(character.itemLevel?.replace(/,/g, "")) || 0;
+}
+
+// Resolve each account before filtering hidden characters or merging multiple accounts.
+export function resolveGoldDesignations(
+    roster: readonly GoldRosterCharacter[],
+    saved?: Record<string, boolean>,
+) {
+    const hasSaved = roster.some(c => saved?.[c.name] !== undefined);
+    const names = new Set([...roster]
+        .sort((a, b) => rosterItemLevel(b) - rosterItemLevel(a))
+        .filter(c => !hasSaved || saved?.[c.name])
+        .map(c => c.name));
+    return new Set([...names].slice(0, MAX_GOLD_CHARACTERS));
 }
 
 export function selectGoldRaidNames(
@@ -71,6 +85,11 @@ export function getSelectedGoldRaids(prefs: CharacterTaskPrefs, defaultSelected 
     });
 }
 
+// Until a separate amount is provided, convert the entire existing reward to bound gold.
+export function getCharacterBoundGold(reward: Pick<RaidGate, "gold" | "boundGold" | "characterBoundGold">) {
+    return reward.characterBoundGold ?? (reward.gold + reward.boundGold);
+}
+
 export function getNetGateGold(
     raidName: string,
     gate: RaidGate,
@@ -83,7 +102,7 @@ export function getNetGateGold(
     }
 
     const gold = mode === "standard" ? gate.gold : 0;
-    const boundGold = mode === "standard" ? gate.boundGold : (gate.characterBoundGold ?? 0);
+    const boundGold = mode === "standard" ? gate.boundGold : getCharacterBoundGold(gate);
     const cost = buyBonus && isRaidBonusAvailable(raidName, policy) ? gate.bonusCost : 0;
     return {
         gold: Math.max(0, gold - Math.max(0, cost - boundGold)),

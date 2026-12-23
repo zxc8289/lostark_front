@@ -1,5 +1,6 @@
 "use client";
 
+import ManualRewards from "./ManualRewards";
 import { MAX_GOLD_CHARACTERS, raidRewardPolicy } from "@/app/lib/tasks/raid-reward-policy";
 
 import HelpDisclosure from "@/app/components/HelpDisclosure";
@@ -34,7 +35,7 @@ type ApiRosterCharacter = {
     combatPower?: string | number;
 };
 
-const STORAGE_KEY = "loacheck_weekly_gold_calculator";
+const STORAGE_KEY = "loacheck_weekly_gold_calculator_part2";
 
 const formatGold = (value: number) => Math.max(0, Math.floor(value)).toLocaleString();
 const parseItemLevel = (value: string) => Number(value.replace(/[^\d.]/g, "")) || 0;
@@ -88,7 +89,15 @@ export default function WeeklyGoldCalculatorPage() {
             const saved = localStorage.getItem(STORAGE_KEY);
             if (saved) {
                 const parsed = JSON.parse(saved);
-                setCharacters(normalizeCharacters(parsed.characters));
+                setCharacters(normalizeCharacters(parsed.characters).map(character => {
+                    if (character.raidIds.some(id => raidOptions.some(option => option.id === id))) return character;
+                    const recommended = recommendWeeklyGoldRaids(
+                        parseItemLevel(character.itemLevel), raidOptions,
+                        parsed.sortMode === "latest" ? "latest" : "gold",
+                        { combatPower: character.combatPower },
+                    );
+                    return { ...character, raidIds: recommended.map(({ id }) => id) };
+                }));
                 if (parsed.sortMode === "latest" || parsed.sortMode === "gold") setSortMode(parsed.sortMode);
                 if (typeof parsed.goldLimitEnabled === "boolean") setGoldLimitEnabled(parsed.goldLimitEnabled);
             } else {
@@ -176,7 +185,7 @@ export default function WeeklyGoldCalculatorPage() {
                 throw new Error("계산할 수 있는 원정대 캐릭터가 없습니다.");
             }
 
-            setCharacters(rosterCharacters.slice(0, 12));
+            setCharacters(rosterCharacters);
             setGoldLimitEnabled(true);
             setSearchStatus({
                 type: "success",
@@ -293,7 +302,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         <span>
                                             <span className="block text-sm font-bold text-white">6캐릭 제한 적용</span>
                                             <span className="mt-1 block text-xs text-gray-500">
-                                                아이템 레벨 상위 6캐릭터만 골드 합산
+                                                상위 6명 지정 · 이후 캐릭터 귀속 골드
                                             </span>
                                         </span>
                                         <span
@@ -329,9 +338,9 @@ export default function WeeklyGoldCalculatorPage() {
                         <HelpDisclosure title="사용법">
                             <ol className="space-y-2 break-keep text-[13px] leading-relaxed text-gray-400">
                                 <li>1. 캐릭터명으로 원정대를 불러옵니다.</li>
-                                <li>2. 아이템 레벨 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
+                                <li>2. 장착 레벨과 전투력 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
                                 <li>3. 거래 가능 골드와 귀속 골드를 나누어 합산합니다.</li>
-                                <li>4. 6캐릭 제한을 켜면 아이템 레벨 상위 6캐릭터만 계산합니다.</li>
+                                <li>4. 6캐릭 제한을 켜면 상위 6명을 지정하고 이후 캐릭터는 귀속 골드만 계산합니다.</li>
                             </ol>
                         </HelpDisclosure>
                     </aside>
@@ -345,7 +354,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         캐릭터명으로 원정대 불러오기
                                     </h2>
                                     <p className="mt-1 break-keep text-xs leading-relaxed text-gray-500">
-                                        검색한 캐릭터의 원정대 목록을 불러와 아이템 레벨 기준으로 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.
+                                        검색한 캐릭터의 원정대 목록을 불러와 장착 레벨과 전투력 기준으로 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.
                                     </p>
                                 </div>
                             </div>
@@ -425,7 +434,7 @@ export default function WeeklyGoldCalculatorPage() {
                             <div className="border-b border-[var(--overlay-ink)]/5 px-5 py-4">
                                 <h2 className="text-sm font-bold text-white sm:text-base">계산 결과 상세</h2>
                                 <p className="mt-1 text-xs text-gray-500 break-keep">
-                                    아이템 레벨 기준으로 자동 추천된 레이드 {raidRewardPolicy.maxGoldRaids}개를 캐릭터별로 보여줍니다.
+                                    장착 레벨과 전투력 기준으로 자동 추천된 레이드 {raidRewardPolicy.maxGoldRaids}개를 캐릭터별로 보여줍니다.
                                 </p>
                             </div>
                             <div className="overflow-x-auto">
@@ -480,6 +489,10 @@ export default function WeeklyGoldCalculatorPage() {
                             </div>
                         </section>
 
+                    <details className="rounded-xl bg-[var(--surface-16181d)] p-4">
+                            <summary className="cursor-pointer text-sm">직접 계산</summary>
+                            <ManualRewards characters={characters} limited={goldLimitEnabled}/>
+                        </details>
                     </main>
                 </div>
             </div>

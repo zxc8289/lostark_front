@@ -8,7 +8,7 @@ export default function DataEvidencePanel() {
   return <GuidePanel id="verification" title="자료 출처와 레이드 보상표">
     <p>확인 기록 작성: <time dateTime={EVIDENCE_REVIEWED_AT}>2026. 10. 18</time>. 공식 가이드, 운영자의 인게임 확인 자료와 자체 계산 기준을 구분해 안내합니다. 이 날짜는 출처 설명을 정리한 날짜입니다.</p>
     <ul className="space-y-3">{Object.values(officialSources).map(source => <li key={source.href} className="rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-121318)] p-4"><a href={source.href} className="text-[#A6AEFF] hover:underline">{source.title} ↗</a><p className="mt-1 text-xs leading-6">{source.scope}</p></li>)}</ul>
-    <p>카제로스 서막·1~4막·종막의 노말·하드 입장 레벨과 관문 수를 공식 가이드 표와 대조했습니다. 아래 표의 골드·재료·비용은 운영자가 인게임 보상을 직접 확인해 정리한 수치입니다. 정보 글과 계산기는 같은 보상표를 사용합니다.</p>
+    <p>카제로스 서막·1~4막·종막의 노말·하드 입장 레벨과 관문 수를 공식 가이드 표와 대조했습니다. 아래 표의 골드·재료·비용은 운영자가 인게임 보상을 직접 확인해 정리한 수치입니다.</p>
     <details className="rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-121318)]">
       <summary className="cursor-pointer px-4 py-3 text-gray-200">전체 레이드·난이도별 보상과 자료 출처 ({raids.length}개)</summary>
       <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">

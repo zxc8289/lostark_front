@@ -3,6 +3,7 @@ import { getServerSession } from "next-auth";
 import { getToken } from "next-auth/jwt";
 import { getDb } from "@/db/client";
 import {
+    generalTaskPolicy,
     calculateAllGeneralTasks,
     LocalGeneralStorage,
     GeneralTasksData,
@@ -134,12 +135,21 @@ export async function POST(req: NextRequest) {
 
     try {
         const body = await req.json();
-        const tasks = (body?.tasks || {}) as GeneralTasksData;
+        if (!body?.tasks || Array.isArray(body.tasks) || typeof body.tasks !== "object") {
+            return NextResponse.json({ error: "Invalid tasks" }, { status: 400 });
+        }
+        const tasks = body.tasks as GeneralTasksData;
         const now = Date.now();
 
         const db = await getDb();
         const collection = db.collection("general_task_state");
 
+        // Older tabs can post a partial snapshot. Never erase archived counters or rest.
+        const existing = await collection.findOne({userId}, {projection: {tasks: 1}});
+        for (const [name, records] of Object.entries((existing?.tasks ?? {}) as GeneralTasksData)) {
+            const archived = Object.entries(records).filter(([task]) => generalTaskPolicy.archived.has(task));
+            if (archived.length) tasks[name] = {...tasks[name], ...Object.fromEntries(archived)};
+        }
         await collection.updateOne(
             { userId },
             {

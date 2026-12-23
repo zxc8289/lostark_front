@@ -1,7 +1,7 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
-import { compareGemPrices, compareGemSynthesis, WINTER_GEM_RECIPES } from "@/app/lib/calculators/gem-comparison";
+import { useEffect, useState } from "react";
+import { GEM_NAMES, WINTER_GEM_RECIPES, compareGemSynthesis } from "@/app/lib/calculators/gem-comparison";
 import {
     Calculator,
     Check,
@@ -11,157 +11,102 @@ import {
     RotateCcw,
 } from "lucide-react";
 
-type GemLevel = 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
-type TargetLevel = 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10;
-type GemType = "damage" | "cooldown";
-type PriceMap = Record<GemLevel, Record<GemType, string>>;
-
-const STORAGE_KEY = "loacheck_gem_calculator_prices";
-const SETTINGS_KEY = "loacheck_gem_calculator_settings";
-const PRICE_LEVELS: GemLevel[] = [1, 2, 3, 4, 5, 6, 7, 8, 9, 10];
-const TARGET_LEVELS: TargetLevel[] = [2, 3, 4, 5, 6, 7, 8, 9, 10];
-const GEM_TYPES: { key: GemType; label: string; shortLabel: string }[] = [
-    { key: "damage", label: "겁화의 보석", shortLabel: "겁화" },
-    { key: "cooldown", label: "작열의 보석", shortLabel: "작열" },
+const STORAGE_KEY = "loacheck_part2_gem_prices";
+const TARGET_KEY = "loacheck_part2_gem_target";
+const GEM_TYPES = [
+    { label: "광휘의 보석", min: 2, max: 10 },
+    { label: "성휘의 보석", min: 11, max: 12 },
 ];
+const RECIPES = WINTER_GEM_RECIPES.map(recipe => ({
+    ...recipe,
+    level: GEM_NAMES.indexOf(recipe.target) + 1,
+    lowerLevel: GEM_NAMES.indexOf(recipe.ingredient) + 1,
+})).sort((a, b) => a.level - b.level);
 
-const EMPTY_PRICES: PriceMap = {
-    1: { damage: "", cooldown: "" },
-    2: { damage: "", cooldown: "" },
-    3: { damage: "", cooldown: "" },
-    4: { damage: "", cooldown: "" },
-    5: { damage: "", cooldown: "" },
-    6: { damage: "", cooldown: "" },
-    7: { damage: "", cooldown: "" },
-    8: { damage: "", cooldown: "" },
-    9: { damage: "", cooldown: "" },
-    10: { damage: "", cooldown: "" },
-};
-
-const parseGold = (value: string) => Number(value.replace(/[^\d]/g, "")) || 0;
-const formatGold = (value: number) => Math.max(0, Math.floor(value)).toLocaleString();
-const lowerLevelOf = (level: TargetLevel) => (level - 1) as GemLevel;
-
-function normalizePrices(value: unknown): PriceMap {
-    const source = value as Partial<Record<GemLevel, Partial<Record<GemType, string | number>>>> | null;
-    const next: PriceMap = {
-        1: { ...EMPTY_PRICES[1] },
-        2: { ...EMPTY_PRICES[2] },
-        3: { ...EMPTY_PRICES[3] },
-        4: { ...EMPTY_PRICES[4] },
-        5: { ...EMPTY_PRICES[5] },
-        6: { ...EMPTY_PRICES[6] },
-        7: { ...EMPTY_PRICES[7] },
-        8: { ...EMPTY_PRICES[8] },
-        9: { ...EMPTY_PRICES[9] },
-        10: { ...EMPTY_PRICES[10] },
-    };
-
-    PRICE_LEVELS.forEach((level) => {
-        GEM_TYPES.forEach((type) => {
-            const raw = source?.[level]?.[type.key];
-            const price = typeof raw === "number" ? raw : parseGold(String(raw ?? ""));
-            next[level][type.key] = Number.isFinite(price) && price > 0 ? String(price) : "";
-        });
-    });
-
-    return next;
-}
+const formatGold = (value: number) => Math.max(0, Math.floor(value)).toLocaleString("ko-KR");
 
 export default function GemCalculatorPage() {
-    const [prices, setPrices] = useState<PriceMap>(EMPTY_PRICES);
-    const [targetLevel, setTargetLevel] = useState<TargetLevel>(9);
-    const [targetType, setTargetType] = useState<GemType>("damage");
-    const [loaded, setLoaded] = useState(false);
+    const [manual, setManual] = useState<Record<string, string>>({});
+    const [market, setMarket] = useState<Record<string, number>>({});
+    const [targetLevel, setTargetLevel] = useState(9);
     const [isFetchingPrices, setIsFetchingPrices] = useState(false);
     const [priceStatus, setPriceStatus] = useState<string | null>(null);
     const [updatedAt, setUpdatedAt] = useState<string | null>(null);
 
-    useEffect(() => {
-        try {
-            const savedPrices = localStorage.getItem(STORAGE_KEY);
-            const savedSettings = localStorage.getItem(SETTINGS_KEY);
-
-            if (savedPrices) {
-                const saved = JSON.parse(savedPrices);
-                setPrices(normalizePrices(saved?.prices ?? saved));
-                setUpdatedAt(typeof saved?.updatedAt === "string" && Number.isFinite(Date.parse(saved.updatedAt)) ? saved.updatedAt : null);
-                setPriceStatus("이전에 저장한 가격입니다. 최신 시세를 확인해 주세요.");
-            }
-
-            if (savedSettings) {
-                const parsed = JSON.parse(savedSettings);
-                if ([2, 3, 4, 5, 6, 7, 8, 9, 10].includes(parsed.targetLevel)) setTargetLevel(parsed.targetLevel);
-                if (parsed.targetType === "damage" || parsed.targetType === "cooldown") setTargetType(parsed.targetType);
-            }
-        } catch { }
-
-        setLoaded(true);
-    }, []);
-
-    useEffect(() => {
-        if (!loaded) return;
-
-        try {
-            localStorage.setItem(STORAGE_KEY, JSON.stringify({ prices, updatedAt }));
-            localStorage.setItem(SETTINGS_KEY, JSON.stringify({ targetLevel, targetType }));
-        } catch { }
-    }, [prices, updatedAt, targetLevel, targetType, loaded]);
-
     const fetchGemPrices = async () => {
         setIsFetchingPrices(true);
         setPriceStatus(null);
-
         try {
             const response = await fetch("/api/lostark/gem-prices", { cache: "no-store" });
-
-            if (!response.ok) {
-                throw new Error("시세를 불러오지 못했습니다.");
-            }
-
+            if (!response.ok) throw new Error();
             const data = await response.json();
-            const nextPrices = normalizePrices(data?.prices);
-            const count = PRICE_LEVELS.flatMap((level) => GEM_TYPES.map((type) => parseGold(nextPrices[level][type.key]))).filter((price) => price > 0).length;
-            if (!count) throw new Error("조회된 보석 가격이 없습니다.");
-            setPrices(nextPrices);
-            setUpdatedAt(typeof data?.updatedAt === "string" && Number.isFinite(Date.parse(data.updatedAt)) ? data.updatedAt : null);
-            setPriceStatus(data?.cache?.stale
-                ? "최신 조회에 실패하여 이전 캐시 가격을 표시합니다. 갱신 시간을 확인해 주세요."
-                : count < 20 ? "일부 보석 가격이 없습니다. 가격이 확인된 조합만 비교합니다." : "T4 보석 최저가를 불러왔습니다.");
-        } catch (error) {
-            console.error(error);
-            setPriceStatus("시세 갱신에 실패했습니다. 표시 중인 가격이 있다면 이전 저장값입니다. 잠시 후 다시 시도해 주세요.");
+            const prices: Record<string, number> = {};
+            for (const name of GEM_NAMES) {
+                const price = data.prices?.[name];
+                if (Number.isFinite(price) && price > 0) prices[name] = price;
+            }
+            const count = Object.keys(prices).length;
+            if (!count) throw new Error();
+            setMarket(prices);
+            setUpdatedAt(typeof data.updatedAt === "string" && Number.isFinite(Date.parse(data.updatedAt)) ? data.updatedAt : null);
+            setPriceStatus(count < GEM_NAMES.length ? `거래소 시세 ${count}/${GEM_NAMES.length}개 조회` : null);
+        } catch {
+            setPriceStatus("시세를 불러오지 못했습니다. 보석 가격을 직접 입력할 수 있습니다.");
         } finally {
             setIsFetchingPrices(false);
         }
     };
 
     useEffect(() => {
-        if (!loaded) return;
-        fetchGemPrices();
-    }, [loaded]);
+        try {
+            const saved = JSON.parse(localStorage.getItem(STORAGE_KEY) || "{}");
+            const prices: Record<string, string> = {};
+            for (const name of GEM_NAMES) {
+                if (typeof saved?.[name] === "string" && /^\d+$/.test(saved[name])) prices[name] = saved[name];
+            }
+            setManual(prices);
+            const level = Number(localStorage.getItem(TARGET_KEY) ??
+                JSON.parse(localStorage.getItem("loacheck_gem_calculator_settings") || "null")?.targetLevel);
+            if (RECIPES.some(recipe => recipe.level === level)) setTargetLevel(level);
+        } catch { }
+        void fetchGemPrices();
+    }, []);
 
-    const result = useMemo(() => ({
-        lowerLevel: lowerLevelOf(targetLevel),
-        ...compareGemPrices(parseGold(prices[targetLevel][targetType]), parseGold(prices[lowerLevelOf(targetLevel)].damage), parseGold(prices[lowerLevelOf(targetLevel)].cooldown)),
-    }), [prices, targetLevel, targetType]);
-
-    const synthesisRows = useMemo(() => TARGET_LEVELS.map((level) => ({
-        level,
-        lowerLevel: lowerLevelOf(level),
-        ...compareGemPrices(parseGold(prices[level][targetType]), parseGold(prices[lowerLevelOf(level)].damage), parseGold(prices[lowerLevelOf(level)].cooldown)),
-    })), [prices, targetType]);
-
-    const resetPrices = () => {
-        setPrices(EMPTY_PRICES);
-        setUpdatedAt(null);
-        setPriceStatus(null);
+    const selectLevel = (level: number) => {
+        setTargetLevel(level);
+        try { localStorage.setItem(TARGET_KEY, String(level)); } catch { }
     };
 
-    const recommendationLabel = isFetchingPrices && !result.canCalculate ? "시세를 불러오는 중입니다" : result.label;
+    const updatePrices = (values: Record<string, string>) => {
+        setManual(values);
+        try { localStorage.setItem(STORAGE_KEY, JSON.stringify(values)); } catch { }
+    };
 
+    const price = (name: string) => Number(manual[name] || market[name] || 0);
+    const synthesisRows = RECIPES.map(recipe => ({
+        ...recipe,
+        ...compareGemSynthesis(price(recipe.target), price(recipe.ingredient), recipe.quantity),
+    }));
+    const result = synthesisRows.find(row => row.level === targetLevel)!;
+    const recommendationLabel = isFetchingPrices && !result.canCalculate ? "시세를 불러오는 중입니다" : result.label;
     const recommendationTone = "border-[var(--overlay-ink)]/10 bg-[var(--overlay-ink)]/5 text-gray-200";
-    const targetTypeLabel = GEM_TYPES.find((type) => type.key === targetType)?.shortLabel ?? "";
+
+    const renderPriceInput = (name: string) => (
+        <label key={name} className="block space-y-1.5 text-xs font-medium text-gray-400">
+            <span>{name}</span>
+            <span className="flex items-center gap-2 rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] px-3 focus-within:border-[#5B69FF]/60">
+                <input
+                    aria-label={name + " 단가"}
+                    className="h-10 w-full min-w-0 bg-transparent text-right text-sm font-bold tabular-nums text-white outline-none placeholder:text-gray-500"
+                    inputMode="numeric"
+                    placeholder={market[name] ? formatGold(market[name]) : "직접 입력"}
+                    value={manual[name] ?? ""}
+                    onChange={event => updatePrices({ ...manual, [name]: event.target.value.replace(/\D/g, "") })}
+                />
+                <span className="font-bold text-gray-500">G</span>
+            </span>
+        </label>
+    );
     const updatedAtLabel = updatedAt
         ? new Date(updatedAt).toLocaleString("ko-KR", {
             year: "numeric",
@@ -175,17 +120,6 @@ export default function GemCalculatorPage() {
 
     return (
         <>
-            <style jsx global>{`
-                input[type="number"]::-webkit-outer-spin-button,
-                input[type="number"]::-webkit-inner-spin-button {
-                    -webkit-appearance: none;
-                    margin: 0;
-                }
-                input[type="number"] {
-                    -moz-appearance: textfield;
-                    appearance: textfield;
-                }
-            `}</style>
 
             <div className="-mx-4 sm:mx-0 space-y-6 animate-in fade-in duration-300">
                 <header className="relative pb-5 px-4 sm:px-0">
@@ -197,10 +131,10 @@ export default function GemCalculatorPage() {
                         <div className="flex flex-col gap-3 lg:flex-row lg:items-start lg:justify-between">
                             <div className="space-y-2">
                                 <h1 className="text-2xl font-bold tracking-tight text-white sm:text-3xl">
-                                    T4 보석 합성/구매 비교 계산기
+                                    보석 합성/구매 비교 계산기
                                 </h1>
                                 <p className="max-w-3xl break-keep text-sm leading-relaxed text-gray-400">
-                                    경매장에서 가져온 T4 겁화/작열 보석 최저가를 기준으로 바로 구매할지, 하위 보석 3개를 합성할지 비교합니다.
+                                광휘·성휘 보석의 거래소 가격과 한 단계 합성 비용을 비교합니다.
                                 </p>
                             </div>
 
@@ -223,11 +157,12 @@ export default function GemCalculatorPage() {
                                         목표 레벨
                                     </label>
                                     <div className="grid grid-cols-3 gap-2">
-                                        {TARGET_LEVELS.map((level) => (
+                                        {RECIPES.map(({ level }) => (
                                             <button
                                                 key={level}
                                                 type="button"
-                                                onClick={() => setTargetLevel(level)}
+                                                aria-pressed={targetLevel === level}
+                                                onClick={() => selectLevel(level)}
                                                 className={`flex h-11 items-center justify-center rounded-lg border text-sm font-bold transition-colors ${targetLevel === level
                                                     ? "border-[#5B69FF]/40 bg-[#5B69FF]/15 text-white"
                                                     : "border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] text-gray-400 hover:border-[var(--overlay-ink)]/10 hover:text-gray-200"
@@ -246,16 +181,17 @@ export default function GemCalculatorPage() {
                                     <div className="space-y-2">
                                         {GEM_TYPES.map((type) => (
                                             <button
-                                                key={type.key}
+                                                key={type.label}
                                                 type="button"
-                                                onClick={() => setTargetType(type.key)}
-                                                className={`flex h-11 w-full items-center gap-3 rounded-lg border px-4 text-sm font-bold transition-colors ${targetType === type.key
+                                                aria-pressed={targetLevel >= type.min && targetLevel <= type.max}
+                                                onClick={() => selectLevel(Math.min(type.max, Math.max(type.min, targetLevel)))}
+                                                className={`flex h-11 w-full items-center gap-3 rounded-lg border px-4 text-sm font-bold transition-colors ${targetLevel >= type.min && targetLevel <= type.max
                                                     ? "border-[#5B69FF]/40 bg-[#5B69FF]/15 text-white"
                                                     : "border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] text-gray-400 hover:border-[var(--overlay-ink)]/10 hover:text-gray-200"
                                                     }`}
                                             >
                                                 <div
-                                                    className={`flex h-4 w-4 items-center justify-center ${targetType === type.key
+                                                    className={`flex h-4 w-4 items-center justify-center ${targetLevel >= type.min && targetLevel <= type.max
                                                         ? "text-[#5B69FF]"
                                                         : "text-transparent"
                                                         }`}
@@ -270,24 +206,40 @@ export default function GemCalculatorPage() {
                             </div>
                         </section>
 
+                        <section className="overflow-hidden rounded-none border-y border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] sm:rounded-xl sm:border">
+                            <div className="border-b border-[var(--overlay-ink)]/5 px-5 py-4">
+                                <h2 className="flex items-center gap-2 font-semibold text-white">
+                                    <span className="h-4 w-1 rounded-full bg-indigo-500" />
+                                    보석 가격
+                                </h2>
+                            </div>
+                            <div className="space-y-4 p-5">
+                                {renderPriceInput(result.target)}
+                                {renderPriceInput(result.ingredient)}
+                                <details className="group border-t border-[var(--overlay-ink)]/5 pt-3">
+                                    <summary className="cursor-pointer text-xs font-bold text-gray-400 hover:text-white">
+                                        나머지 레벨 가격
+                                    </summary>
+                                    <div className="mt-4 grid gap-4">
+                                        {GEM_NAMES.filter(name => name !== result.target && name !== result.ingredient).map(renderPriceInput)}
+                                    </div>
+                                </details>
+                            </div>
+                        </section>
                     </aside>
 
-                    <main className="space-y-5">
+                    <main className="min-w-0 space-y-5">
                         <section className="rounded-none border-y border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] p-5 shadow-sm sm:rounded-xl sm:border">
                             <div className="mb-4 flex flex-col gap-3 xl:flex-row xl:items-start xl:justify-between">
                                 <div className="min-w-0 max-w-3xl">
                                     <div className="flex flex-wrap items-center gap-2">
-                                        <h2 className="font-semibold text-gray-200">목표 타입 획득 시 가격 차이</h2>
+                                        <h2 className="font-semibold text-gray-200">보석 합성·구매 가격 차이</h2>
                                         {updatedAtLabel && (
                                             <span className="text-[11px] font-medium text-gray-500">
                                                 (가격 조회 {updatedAtLabel} KST)
                                             </span>
                                         )}
                                     </div>
-                                    <p className="mt-1 break-keep text-xs text-gray-500">
-                                        같은 레벨 보석 3개로 한 단계 높은 {targetTypeLabel} 보석을 얻는다고 가정한 비교입니다. 확률을 반영한 기대 수익이나 판매 수수료 차감 후 수익이 아닙니다.
-                                        행을 누르면 목표 레벨이 바뀝니다.
-                                    </p>
                                 </div>
                                 <div className="flex shrink-0 flex-row flex-wrap gap-2 xl:flex-nowrap">
                                     <button
@@ -301,19 +253,19 @@ export default function GemCalculatorPage() {
                                     </button>
                                     <button
                                         type="button"
-                                        onClick={resetPrices}
+                                        onClick={() => updatePrices({})}
                                         disabled={isFetchingPrices}
                                         className="inline-flex h-10 items-center gap-2 whitespace-nowrap rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 py-2 text-xs font-bold text-gray-400 transition hover:bg-[var(--overlay-ink)]/5 hover:text-gray-200"
                                     >
                                         <RotateCcw className="h-4 w-4" />
-                                        초기화
+                                        직접 입력 초기화
                                     </button>
                                 </div>
                             </div>
 
                             {(priceStatus || isFetchingPrices) && (
                                 <div role="status" aria-live="polite" className="mb-4 rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-4 py-3 text-xs font-medium text-gray-300">
-                                    {isFetchingPrices ? "시세를 불러오는 중입니다. 기존 값이 있으면 갱신 전 가격을 표시합니다." : priceStatus}
+                                    {isFetchingPrices ? "시세를 불러오는 중입니다." : priceStatus}
                                 </div>
                             )}
 
@@ -341,20 +293,21 @@ export default function GemCalculatorPage() {
                                             <button
                                                 key={row.level}
                                                 type="button"
-                                                onClick={() => setTargetLevel(row.level)}
+                                                aria-pressed={selected}
+                                                onClick={() => selectLevel(row.level)}
                                                 className={`grid w-full grid-cols-[1.2fr_1fr_1fr_1fr_0.8fr] items-center border-t border-[var(--overlay-ink)]/5 px-3 py-3 text-sm transition-colors ${selected
                                                     ? "bg-[#5B69FF]/10"
                                                     : "hover:bg-[var(--overlay-ink)]/[0.03]"
                                                     }`}
                                             >
                                                 <div className="text-left font-bold text-gray-100">
-                                                    {row.lowerLevel}Lv x3 → {row.level}Lv
+                                                    {row.lowerLevel}Lv ×{row.quantity} → {row.level}Lv
                                                 </div>
                                                 <div className="text-right font-bold text-gray-200">
-                                                    {row.canCalculate ? `${formatGold(row.synthesisCost)}G` : "-"}
+                                                    {row.synthesisCost > 0 ? `${formatGold(row.synthesisCost)}G` : "-"}
                                                 </div>
                                                 <div className="text-right font-bold text-gray-200">
-                                                    {row.canCalculate ? `${formatGold(row.targetPrice)}G` : "-"}
+                                                    {row.targetPrice > 0 ? `${formatGold(row.targetPrice)}G` : "-"}
                                                 </div>
                                                 <div className={`text-right font-bold ${profitClass}`}>
                                                     {row.canCalculate ? `${row.profit > 0 ? "+" : row.profit < 0 ? "−" : ""}${formatGold(Math.abs(row.profit))}G` : "-"}
@@ -375,12 +328,12 @@ export default function GemCalculatorPage() {
                             <ResultCard
                                 label="바로 구매"
                                 value={result.targetPrice > 0 ? `${formatGold(result.targetPrice)} G` : "—"}
-                                subText={`${targetLevel}레벨 ${targetTypeLabel} 보석 최저가`}
+                                subText={`${result.target} 단가`}
                             />
                             <ResultCard
                                 label="1회 합성 비용"
                                 value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "—"}
-                                subText={`${result.lowerLevel}레벨 보석 3개 기준`}
+                                subText={`${result.ingredient} ${result.quantity}개 기준`}
                             />
                             <ResultCard
                                 label="차액"
@@ -394,13 +347,13 @@ export default function GemCalculatorPage() {
                                 <div className="mb-4 flex items-center justify-between">
                                     <h2 className="font-semibold text-gray-200">합성 계산 상세</h2>
                                     <span className="rounded-full border border-[var(--overlay-ink)]/10 bg-[var(--overlay-ink)]/5 px-2.5 py-1 text-[11px] font-bold text-gray-400">
-                                        T4 보석 기준
+                                        {result.target}
                                     </span>
                                 </div>
                                 <div className="space-y-3">
-                                    <DetailRow label="사용할 하위 보석 레벨" value={`${result.lowerLevel}레벨`} />
-                                    <DetailRow label="하위 보석 최저 단가" value={result.lowerUnitPrice > 0 ? `${formatGold(result.lowerUnitPrice)} G` : "—"} />
-                                    <DetailRow label="필요 수량" value="3개" />
+                                    <DetailRow label="사용할 하위 보석" value={result.ingredient} />
+                                    <DetailRow label="하위 보석 단가" value={result.lowerUnitPrice > 0 ? `${formatGold(result.lowerUnitPrice)} G` : "—"} />
+                                    <DetailRow label="필요 수량" value={`${result.quantity}개`} />
                                     <DetailRow label="1회 합성 비용" value={result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "—"} />
                                 </div>
                             </div>
@@ -429,48 +382,10 @@ export default function GemCalculatorPage() {
                             </div>
                         </section>
 
-                        <WinterGemPreview />
                     </main>
                 </div>
             </div>
         </>
-    );
-}
-
-function WinterGemPreview() {
-    const [prices, setPrices] = useState<Record<string, string>>({});
-    const items = [WINTER_GEM_RECIPES[0].ingredient, ...WINTER_GEM_RECIPES.map((recipe) => recipe.target)];
-
-    return (
-        <details className="rounded-none border-y border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] p-5 sm:rounded-xl sm:border">
-            <summary className="cursor-pointer font-semibold text-gray-200">2부 보석 합성 미리 계산</summary>
-            <p className="my-4 text-sm text-gray-400">광휘·성휘 보석의 예상 단가를 직접 입력해 1회 합성 비용을 비교할 수 있습니다.</p>
-            <div className="grid gap-3 sm:grid-cols-3">
-                {items.map((item) => (
-                    <label key={item} className="grid gap-2 text-sm text-gray-300">
-                        {item}
-                        <input
-                            className="w-full rounded-md border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 py-2 text-white"
-                            inputMode="numeric"
-                            placeholder="개당 골드"
-                            value={prices[item] ?? ""}
-                            onChange={(event) => setPrices((current) => ({ ...current, [item]: event.target.value }))}
-                        />
-                    </label>
-                ))}
-            </div>
-            <div className="mt-4 space-y-2" aria-live="polite">
-                {WINTER_GEM_RECIPES.map(({ target, ingredient, quantity }) => {
-                    const result = compareGemSynthesis(parseGold(prices[target] ?? ""), parseGold(prices[ingredient] ?? ""), quantity);
-                    return (
-                        <div key={target} className="text-sm text-gray-300">
-                            {target} 합성 비용 ({ingredient} × {quantity}) · {result.synthesisCost > 0 ? `${formatGold(result.synthesisCost)} G` : "단가 입력 필요"}
-                            {result.canCalculate && <span className="ml-2 font-semibold text-gray-100">{result.label}</span>}
-                        </div>
-                    );
-                })}
-            </div>
-        </details>
     );
 }
 
@@ -488,7 +403,7 @@ function ResultCard({
             <div className="mb-3 flex items-center justify-between">
                 <span className="text-sm font-semibold text-gray-300">{label}</span>
             </div>
-            <div className="text-2xl font-bold text-white">{value}</div>
+            <div className="break-words text-2xl font-bold text-white">{value}</div>
             <p className="mt-2 break-keep text-xs leading-relaxed text-gray-500">{subText}</p>
         </div>
     );
