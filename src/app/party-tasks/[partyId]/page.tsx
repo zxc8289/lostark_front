@@ -1,5 +1,8 @@
 // src/app/party-tasks/[partyId]/page.tsx
 "use client";
+import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
+
+import RaidPriority from "@/app/components/tasks/RaidPriority";
 
 import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
@@ -324,7 +327,7 @@ function buildTasksForCharacter(
 
         const right = (
             <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">
-                {totalGold.toLocaleString()}g
+                {options?.goldMode === "character-bound" && selectedGoldRaids.has(raidName) && gatesDef.some(gate => gate.characterBoundGold === undefined) ? "확인 중" : totalGold.toLocaleString() + "g"}
             </span>
         );
         const isAssigned = options?.assignedRaids?.has(`${options.ownerId}-${c.name}::${raidName}`);
@@ -1567,7 +1570,7 @@ export default function PartyDetailPage() {
 
 
 
-    const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, sortType: "latest" | "gold" = "latest") => {
+    const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, sortType: RaidSortMode = "trade") => {
         if (!party || !partyTasks) return;
 
         const partyIdNum = party.id;
@@ -2589,6 +2592,12 @@ export default function PartyDetailPage() {
                                     open={editOpen}
                                     onClose={() => setEditOpen(false)}
                                     character={editTarget.character}
+                    boundOnly={(() => {
+                        const member = partyTasks?.find(m => m.userId === editTarget.memberUserId);
+                        const roster = (member?.userId === myUserId ? currentAccount?.summary : member?.summary)?.roster ?? [];
+                        const names = resolveGoldDesignations(roster, member?.goldDesignatedByChar);
+                        return getRaidGoldMode(names.has(editTarget.charName), names.size) === "character-bound";
+                    })()}
                                     initial={editInitial ?? undefined}
                                     onSave={handleSaveEdit}
                                 />
@@ -3007,7 +3016,7 @@ function PartyMemberBlock({
     currentAccount: SavedAccount | null;
     onlyRemain: boolean;
     isCardView: boolean;
-    onAutoSetup: (isMe: boolean, sortType: "latest" | "gold") => void;
+    onAutoSetup: (isMe: boolean, sortType: RaidSortMode) => void;
     onGateAllClear: () => void;
     onOpenCharSetting: () => void;
     onToggleGate: (userId: string, charName: string, raidName: string, gate: number, currentGates: number[], allGates: number[]) => void;
@@ -3291,7 +3300,7 @@ function PartyMemberBlock({
         <div className="grid grid-cols-1 gap-4 sm:gap-1 rounded-none sm:rounded-lg border-x-0 sm:border border-y sm:border-y border-[var(--overlay-ink)]/10 px-3 sm:px-4 py-3 sm:py-4 relative">
             <PartyMemberSummaryBar member={member} summary={memberSummary}>
                 <PartyMemberActions
-                    onAutoSetup={withEditAuth((sortType: "latest" | "gold") => onAutoSetup(isMe, sortType))}
+                    onAutoSetup={withEditAuth((sortType: RaidSortMode) => onAutoSetup(isMe, sortType))}
                     onGateAllClear={withEditAuth(onGateAllClear)}
                     onOpenCharSetting={withEditAuth(onOpenCharSetting)}
                     onRefreshAccount={withEditAuth(async () => { await onRefreshAccount(); })}
@@ -3628,7 +3637,8 @@ function PartyMemberSummaryBar({
                                 : "text-gray-400",
                         ].join(" ")}
                     >
-                        <AnimatedNumber
+                        {summary.pendingBoundGold && <span className="mr-1 text-[10px]">일부 확인 중</span>}
+                                <AnimatedNumber
                             value={
                                 memberAllCleared
                                     ? (summary as any).totalBoundGold
@@ -3649,7 +3659,7 @@ function PartyMemberSummaryBar({
 }
 
 type PartyMemberActionsProps = {
-    onAutoSetup: (sortType: "latest" | "gold") => void;
+    onAutoSetup: (sortType: RaidSortMode) => void;
     onGateAllClear: () => void;
     onOpenCharSetting: () => void;
     onRefreshAccount: () => Promise<void> | void;
@@ -3683,13 +3693,13 @@ function PartyMemberActions({
             return 6;
         }
     });
-    const [autoSetupSortType, setAutoSetupSortType] = useState<"latest" | "gold">(() => {
-        if (typeof window === "undefined") return "latest";
+    const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
+        if (typeof window === "undefined") return "trade";
         try {
             const saved = localStorage.getItem("raidTaskAutoSetupSortType");
-            return saved === "gold" ? "gold" : "latest";
+            return readRaidSortMode(saved);
         } catch {
-            return "latest";
+            return "trade";
         }
     });
 
@@ -3818,20 +3828,7 @@ function PartyMemberActions({
                                         {/* ✨ 새롭게 추가된 정렬 기준 선택 UI */}
                                         <div className="space-y-1.5 mb-5">
                                             <span className="text-[11px] text-gray-400 block">레이드 우선순위</span>
-                                            <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--surface-0f1115)] rounded-lg border border-[var(--overlay-ink)]/5">
-                                                <button
-                                                    onClick={(e) => { e.stopPropagation(); setAutoSetupSortType("latest"); }}
-                                                    className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "latest" ? "bg-[#5B69FF] text-white" : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"}`}
-                                                >
-                                                    최신순
-                                                </button>
-                                                <button
-                                                    onClick={(e) => { e.stopPropagation(); setAutoSetupSortType("gold"); }}
-                                                    className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "gold" ? "bg-[#5B69FF] text-white" : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"}`}
-                                                >
-                                                    골드순
-                                                </button>
-                                            </div>
+                                            <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
                                         </div>
 
                                         {/* 적용하기 버튼 */}
@@ -3917,12 +3914,9 @@ function PartyMemberActions({
                             </div>
                             <h3 className="text-lg font-bold text-white mb-2">자동 세팅을 진행하시겠습니까?</h3>
                             <p className="text-sm text-gray-400 leading-relaxed mb-6">
-                                진행 시 기존에 직접 설정해둔 레이드 세팅이
-                                <br />
-                                모두 <strong className="text-white">초기화</strong>되고 새로 덮어씌워집니다.
-                                <br />
-                                <span className="text-yellow-500/80 text-xs mt-1 block">(정말 진행하시겠습니까?)</span>
-                            </p>
+                                선택한 기준으로 레이드를 다시 구성합니다.<br />
+                  이미 체크한 관문 기록은 유지됩니다.
+                </p>
                             <div className="flex gap-3">
                                 <button
                                     onClick={() => setAutoSetupConfirmOpen(false)}

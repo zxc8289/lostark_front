@@ -12,7 +12,6 @@ export type RosterCharacter = {
     itemLevel?: string;
     itemLevelNum?: number;
     combatPower?: string;
-    rewardCombatPower?: string;
     jobEngraving?: string;
 };
 
@@ -22,7 +21,6 @@ export type CharacterSummary = {
     itemLevel?: string;
     itemLevelNum?: number;
     combatPower?: string;
-    rewardCombatPower?: string;
     roster: RosterCharacter[];
     source: string;
 };

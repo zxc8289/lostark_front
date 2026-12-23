@@ -4,31 +4,16 @@ import ToolMethodNote from "@/app/components/ToolMethodNote";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { RAID_DATA, type RaidCategory, type DiffKey } from "@/app/lib/calculators/dps-reference";
 
+import { raidInformation, raidDifficultyLabel, isWinterRaid, type DifficultyKey } from "@/server/data/raids";
+import { difficultyTone, difficultyStyles as DIFF } from "@/app/lib/tasks/raid-display";
 import { useMemo, useState } from "react";
 import { Check, BarChart3 } from "lucide-react";
-
-const DIFF = {
-    나메: {
-        badge: "bg-[#6D28D9]/10 text-[#D6BCFA]",
-        check: "bg-[#6D28D9] text-white border-[#6D28D9]",
-        hover: "hover:bg-[#6D28D9] hover:text-white",
-    },
-    하드: {
-        badge: "bg-[#FF5252]/10 text-[#FF5252]",
-        check: "bg-[#ff5a5a] text-white border-[#ff5a5a]",
-        hover: "hover:bg-[#FF5252] hover:text-white",
-    },
-    노말: {
-        badge: "bg-[#5B69FF]/10 text-[#5B69FF]",
-        check: "bg-[#5B69FF] text-white border-[#5B69FF]",
-        hover: "hover:bg-[#5B69FF] hover:text-white",
-    },
-} as const;
 
 export default function DpsSharePage() {
     const [category, setCategory] = useState<RaidCategory>("카제로스");
     const [act, setAct] = useState<string>("1막");
-    const [diff, setDiff] = useState<DiffKey>("노말");
+    const [diff, setDiff] = useState<DifficultyKey>("노말");
+    const [hpInput, setHpInput] = useState<Record<string, string>>({});
     const [dmgInput, setDmgInput] = useState<Record<string, string>>({});
 
     const handleCategoryChange = (cat: RaidCategory) => {
@@ -37,10 +22,11 @@ export default function DpsSharePage() {
         const firstAct = Object.keys(RAID_DATA[cat])[0];
         setAct(firstAct);
 
-        if (cat === "카제로스" && diff === "나메") {
-            setDiff("노말");
-        }
+        setDiff("노말");
     };
+
+    const manual = isWinterRaid(act);
+    const difficulties = (manual ? Object.keys(raidInformation[act].difficulty) : ["노말", "하드"]) as DifficultyKey[];
 
     const is4PlayerRaid =
         category === "어비스 던전" ||
@@ -49,19 +35,16 @@ export default function DpsSharePage() {
     const strongCut = is4PlayerRaid ? 30 : 15;
     const bleedCut = is4PlayerRaid ? 40 : 20;
 
-    const getDiffLabel = (cat: RaidCategory, d: DiffKey) => {
-        if (cat === "어비스 던전") {
-            if (d === "노말") return "1단계";
-            if (d === "하드") return "2단계";
-            if (d === "나메") return "3단계";
-        }
-
-        return d;
-    };
+    const rows = useMemo(() => {
+        if (!manual) return RAID_DATA[category][act][diff as DiffKey] || [];
+        return (raidInformation[act].difficulty[diff]?.gates ?? []).map(({ index: gate }) => {
+            const hp = Math.max(0, Number(hpInput[`${category}-${act}-${diff}-${gate}`]) || 0);
+            return { gate, hp, range: [hp * strongCut / 100, hp * bleedCut / 100] };
+        });
+    }, [category, act, diff, hpInput, manual, strongCut, bleedCut]);
 
     const { totalHp, totalShare } = useMemo(() => {
-        const rows = RAID_DATA[category][act][diff] || [];
-
+        let incomplete = false;
         let hpSum = 0;
         let effectiveTotalDmg = 0;
         let myDmgSum = 0;
@@ -71,22 +54,19 @@ export default function DpsSharePage() {
             const dmg = Number(dmgInput[key] ?? "0") || 0;
 
             hpSum += row.hp;
-            myDmgSum += dmg;
-
-            const bleedDmg = row.range[1];
-            effectiveTotalDmg += bleedDmg / (bleedCut / 100);
+            if (!dmgInput[key]) continue;
+            if (row.hp <= 0) incomplete = true;
+            myDmgSum += Math.max(0, dmg);
+            effectiveTotalDmg += manual ? row.hp : row.range[1] / (bleedCut / 100);
         }
 
-        const share = effectiveTotalDmg > 0 ? (myDmgSum / effectiveTotalDmg) * 100 : 0;
+        const share = !incomplete && effectiveTotalDmg > 0 ? (myDmgSum / effectiveTotalDmg) * 100 : null;
 
         return {
             totalHp: hpSum,
             totalShare: share,
         };
-    }, [category, act, diff, dmgInput, bleedCut]);
-
-    const rows = RAID_DATA[category][act][diff] || [];
-    const isNightmareAvailable = category !== "카제로스";
+    }, [category, act, diff, dmgInput, bleedCut, manual, rows]);
 
     return (
         <>
@@ -170,21 +150,21 @@ export default function DpsSharePage() {
                                         </label>
 
                                         <div
-                                            className={`grid ${isNightmareAvailable ? "grid-cols-3" : "grid-cols-2"
+                                            className={`grid ${manual ? "grid-cols-2 sm:grid-cols-3" : "grid-cols-2"
                                                 } gap-2 p-1 bg-[var(--surface-121318)] rounded-lg border border-[var(--overlay-ink)]/5`}
                                         >
-                                            {(["노말", "하드", "나메"] as DiffKey[])
-                                                .filter((d) => d !== "나메" || isNightmareAvailable)
+                                            {difficulties
+
                                                 .map((d) => (
                                                     <button
                                                         key={d}
                                                         onClick={() => setDiff(d)}
                                                         className={`py-2 rounded-md text-sm font-bold transition-all border ${diff === d
-                                                            ? DIFF[d].check
-                                                            : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF[d].hover}`
+                                                            ? DIFF[difficultyTone(d)].check
+                                                            : `bg-[var(--surface-1b222d)] text-gray-400 border-transparent ${DIFF[difficultyTone(d)].hover}`
                                                             }`}
                                                     >
-                                                        {getDiffLabel(category, d)}
+                                                        {raidDifficultyLabel(act, d)}
                                                     </button>
                                                 ))}
                                         </div>
@@ -231,16 +211,16 @@ export default function DpsSharePage() {
                             <section className="bg-[var(--surface-16181d)] rounded-none sm:rounded-xl border-y sm:border border-[var(--overlay-ink)]/5 px-5 py-4 sm:p-5 flex flex-col sm:flex-row items-start sm:items-center justify-between gap-4 shadow-sm">
                                 <div className="flex items-center gap-3">
                                     <div
-                                        className={`px-3 py-2 rounded-lg flex items-center justify-center text-sm font-bold ${DIFF[diff].badge}`}
+                                        className={`px-3 py-2 rounded-lg flex items-center justify-center text-sm font-bold ${DIFF[difficultyTone(diff)].badge}`}
                                     >
-                                        {getDiffLabel(category, diff)}
+                                        {raidDifficultyLabel(act, diff)}
                                     </div>
 
                                     <div>
                                         <div className="text-sm text-gray-400">{act} 종합 분석</div>
 
                                         <div className="text-white font-bold text-lg">
-                                            {totalShare.toFixed(1)}%
+                                            {totalShare === null ? "—" : totalShare.toFixed(1) + "%"}
                                             <span className="text-xs text-gray-500 font-normal ml-1">
                                                 평균 지분
                                             </span>
@@ -252,7 +232,7 @@ export default function DpsSharePage() {
                                     <div>
                                         <div className="text-xs text-gray-500">보스 총 체력</div>
                                         <div className="text-gray-200 font-medium">
-                                            {totalHp.toLocaleString()} <span className="text-xs">억</span>
+                                            {manual && rows.some(row => !row.hp) ? "—" : totalHp.toLocaleString()} <span className="text-xs">억</span>
                                         </div>
                                     </div>
                                 </div>
@@ -265,10 +245,10 @@ export default function DpsSharePage() {
                                         const key = `${category}-${act}-${diff}-${row.gate}`;
                                         const input = dmgInput[key] ?? "";
 
-                                        const effectiveHp = bleed / (bleedCut / 100);
+                                        const effectiveHp = manual ? row.hp : bleed / (bleedCut / 100);
                                         const sharePercent =
                                             effectiveHp > 0
-                                                ? ((Number(input) / effectiveHp) * 100).toFixed(1)
+                                                ? ((Math.max(0, Number(input)) / effectiveHp) * 100).toFixed(1)
                                                 : "0.0";
 
                                         const shareNumber = Number(sharePercent);
@@ -281,7 +261,12 @@ export default function DpsSharePage() {
                                                 <div className="flex items-center justify-between">
                                                     <h2 className="font-semibold text-gray-200">{row.gate} 관문</h2>
                                                     <span className="text-xs text-gray-500">
-                                                        체력: {row.hp.toLocaleString()}억
+                                                        {manual ? <label>체력 <input type="number" min="0" step="any" inputMode="decimal"
+                                                aria-label={row.gate + "관문 체력"} placeholder="직접 입력"
+                                                className="w-24 rounded bg-[var(--surface-0f1014)] p-2 text-right text-white"
+                                                value={hpInput[key] ?? ""}
+                                                onChange={event => setHpInput(prev => ({...prev, [key]: event.target.value}))} /> 억</label>
+                                                : "체력 " + row.hp.toLocaleString() + "억"}
                                                     </span>
                                                 </div>
 
@@ -324,7 +309,7 @@ export default function DpsSharePage() {
                                                                     : "text-white"
                                                                 }`}
                                                         >
-                                                            {sharePercent}%
+                                                            {effectiveHp && input ? sharePercent + "%" : "—"}
                                                         </span>
                                                     </div>
 
@@ -334,7 +319,7 @@ export default function DpsSharePage() {
                                                                 강투 ({strongCut}%)
                                                             </span>
                                                             <span className="text-lg font-medium text-gray-300">
-                                                                {strong.toLocaleString()}억
+                                                                {row.hp ? strong.toLocaleString() + "억" : "—"}
                                                             </span>
                                                         </div>
 
@@ -343,7 +328,7 @@ export default function DpsSharePage() {
                                                                 잔혈 ({bleedCut}%)
                                                             </span>
                                                             <span className="text-lg font-medium text-gray-300">
-                                                                {bleed.toLocaleString()}억
+                                                                {row.hp ? bleed.toLocaleString() + "억" : "—"}
                                                             </span>
                                                         </div>
                                                     </div>

@@ -1,6 +1,6 @@
 "use client";
 
-import { difficultyTone } from "@/app/lib/tasks/raid-display";
+import { difficultyTone, difficultyStyles as DIFF_STYLE } from "@/app/lib/tasks/raid-display";
 import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import Link from "next/link";
@@ -18,87 +18,13 @@ import {
     RefreshCw,
 
 } from "lucide-react";
-import Image from "next/image";
+import { BONUS_MATERIALS } from "@/app/lib/calculators/bonus-materials";
 import { raidDifficultyLabel, DifficultyKey, raidInformation, RaidKind } from "@/server/data/raids";
-
-const REWARD_ICONS: Record<string, string> = {
-    "정제된 파괴강석": "/icons/materials/refined-destruction-stone.png",
-    "정제된 수호강석": "/icons/materials/refined-guardian-stone.png",
-    "찬명돌": "/icons/materials/radiant-honor-leapstone.png",
-    "찬란한 명예의 돌파석": "/icons/materials/radiant-honor-leapstone.png",
-    "운명의 파괴석": "/icons/materials/destiny-destruction-stone.png",
-    "운명의 수호석": "/icons/materials/destiny-guardian-stone.png",
-    "운명의 돌파석": "/icons/materials/destiny-leapstone.png",
-    "운명의 파괴석 결정": "/icons/materials/destiny-destruction-crystal.png",
-    "운명의 수호석 결정": "/icons/materials/destiny-guardian-crystal.png",
-    "위대한 운명의 돌파석": "/icons/materials/great-destiny-leapstone.png",
-    "최상급 오레하 융화 재료": "/icons/materials/prime-oreha-fusion-material.png",
-    "아비도스 융화 재료": "/icons/materials/abydos-fusion-material.png",
-    "상급 아비도스 융화 재료": "/icons/materials/advanced-abydos-fusion-material.png",
-    "베히모스의 비늘": "/icons/materials/scale-of-behemoth.png",
-    "아그리스의 비늘": "/icons/materials/scale-of-agris.png",
-    "알키오네의 눈": "/icons/materials/eye-of-alcyone.png",
-    "업화의 쐐기돌": "/icons/materials/hellfire-keystone.png",
-    "카르마의 잔영": "/icons/materials/vestige-of-karma.png",
-    "낙뢰의 뿔": "/icons/materials/horn-of-thunderbolt.png",
-    "우레의 뇌옥": "/icons/materials/prison-of-thunder.png",
-    "고통의 가시": "/icons/materials/thorn-of-agony.png",
-    "은총의 파편": "/icons/materials/fragment-of-grace.png",
-    "코어(영웅~고대)": "/icons/materials/core-to-ancient.png",
-    "코어(전설~고대)": "/icons/materials/core-to-ancient.png",
-    "명예의 파편": "/icons/materials/shard-of-honor.png",
-    "운명의 파편": "/icons/materials/shard-of-destiny.png",
-    "클리어 메달": "/icons/materials/clear-medal.png",
-};
-
-const DIFF_STYLE: Record<
-    string,
-    { badge: string; check: string; hover: string }
-> = {
-    나메: {
-        badge: "bg-[#6D28D9]/10 text-[#D6BCFA]",
-        check: "bg-[#6D28D9] text-white border-[#6D28D9]",
-        hover: "hover:bg-[#6D28D9] hover:text-white",
-    },
-    하드: {
-        badge: "bg-[#FF5252]/10 text-[#FF5252]",
-        check: "bg-[#ff5a5a] text-white border-[#ff5a5a]",
-        hover: "hover:bg-[#FF5252] hover:text-white",
-    },
-    노말: {
-        badge: "bg-[#5B69FF]/10 text-[#5B69FF]",
-        check: "bg-[#5B69FF] text-white border-[#5B69FF]",
-        hover: "hover:bg-[#5B69FF] hover:text-white",
-    },
-    싱글: {
-        badge: "bg-[#F1F5F9]/10 text-[#F1F5F9] border-transparent",
-        check: "bg-[#F1F5F9] text-[#111217] font-bold border-[#F1F5F9]",
-        hover: "hover:bg-[#F1F5F9] hover:text-[#111217]",
-    },
-};
 
 const BONUS_RAIDS = Object.keys(raidInformation).filter((raidName) => isRaidBonusAvailable(raidName));
 const CATEGORIES = Array.from(new Set(BONUS_RAIDS.map((raidName) => raidInformation[raidName].kind)));
-const INITIAL_RAID = BONUS_RAIDS.includes("1막-에기르") ? "1막-에기르" : (BONUS_RAIDS[0] ?? "");
-
-const parseRewards = (rewardStr: string) => {
-    const items = rewardStr.split(",").map((s) => s.trim());
-
-    return items
-        .map((item) => {
-            const match = item.match(/(.+?)\s*(\d+)개/);
-
-            if (match) {
-                return {
-                    name: match[1].trim(),
-                    count: parseInt(match[2], 10),
-                };
-            }
-
-            return null;
-        })
-        .filter(Boolean) as { name: string; count: number }[];
-};
+const INITIAL_RAID = BONUS_RAIDS[0];
+const INPUT_KEY = "loacheck_bonus_inputs_20261223";
 
 export default function MoreRewardCalculatorPage() {
     const [category, setCategory] = useState<RaidKind>(raidInformation[INITIAL_RAID]?.kind ?? "카제로스");
@@ -110,6 +36,7 @@ export default function MoreRewardCalculatorPage() {
     const [priceStatus, setPriceStatus] = useState("시세 조회 전입니다.");
     const [priceUpdatedAt, setPriceUpdatedAt] = useState<string | null>(null);
 
+    const [values, setValues] = useState<Record<string, string>>({});
     const [excludedItems, setExcludedItems] = useState<Set<string>>(new Set());
     const [isMounted, setIsMounted] = useState(false);
 
@@ -205,12 +132,22 @@ export default function MoreRewardCalculatorPage() {
         fetchMarketPrices();
     }, []);
 
+    useEffect(() => {
+        if (isMounted) {
+            try { localStorage.setItem(INPUT_KEY, JSON.stringify(values)); } catch {}
+        }
+    }, [values, isMounted]);
+
     const getDiffLabel = (raid: string, d: DifficultyKey) => {
         return raidDifficultyLabel(raid, d);
     };
 
     useEffect(() => {
         setIsMounted(true);
+        try {
+            const parsed = JSON.parse(localStorage.getItem(INPUT_KEY) || "{}");
+            if (parsed && typeof parsed === "object") setValues(parsed);
+        } catch {}
 
         const savedItems = localStorage.getItem("loacheck_more_reward_excluded");
 
@@ -348,7 +285,7 @@ export default function MoreRewardCalculatorPage() {
                         <HelpDisclosure title="사용법">
                             <ol className="space-y-2 text-[13px] leading-relaxed text-gray-400 break-keep">
                                 <li>1. 카테고리, 레이드, 난이도를 선택합니다.</li>
-                                <li>2. 관문별 더보기 비용과 보상 재료를 확인합니다.</li>
+                                <li>2. 게임에 표시된 관문별 재료 수량을 입력합니다.</li>
                                 <li>3. 최신 시세 갱신 버튼으로 거래소 기준을 업데이트합니다.</li>
                                 <li>4. 필요 없는 재료는 클릭해서 계산에서 제외합니다.</li>
                                 <li>5. 가격 누락과 재료 필요도를 확인한 뒤 평가 차액을 비교합니다.</li>
@@ -385,47 +322,28 @@ export default function MoreRewardCalculatorPage() {
                             </div>
 
                             </div>
-                        {raidInformation[raid]?.difficulty[diff]?.pending ? <ManualBonus key={raid + diff} /> : gates.length > 0 ? (
+                        {gates.length > 0 ? (
                             <div className="grid gap-4 sm:grid-cols-1 xl:grid-cols-2">
                                 {gates.map((g) => {
                                     const gateKey = `${raid}-${diff}-${g.index}`;
-                                    const parsedItems = parseRewards(g.bonusRewards);
-
-
-
-                                    const calculatedItems = parsedItems.map((item) => {
-                                        const originalName = item.name;
-                                        const originalCount = item.count;
-
-                                        const convName = item.name;
-                                            const convCount = item.count;
-                                            const isConverted = false;
-                                            const unitPrice = marketPrices[convName] || 0;
-                                        const itemTotalValue = unitPrice * convCount;
-
-                                        const isExcluded = excludedItems.has(
-                                            `${gateKey}-${originalName}`
-                                        );
-
-
-
-                                        return {
-                                            originalName,
-                                            originalCount,
-                                            convName,
-                                            convCount,
-                                            isConverted,
-                                            unitPrice,
-                                            itemTotalValue,
-                                            isExcluded,
-                                        };
-                                    });
-
-                                    const valuation = summarizeRewardValue(calculatedItems, g.bonusCost);
-                                    const { totalValue } = valuation;
-                                    const netProfit = valuation.difference;
+                                    const calculatedItems = [...BONUS_MATERIALS, "기타 재료 합계"].map(name => {
+                                    const countKey = gateKey + "-" + name;
+                                    const priceKey = "price-" + name;
+                                    const other = name === "기타 재료 합계";
+                                    const unitPrice = other ? 1 : Number(values[priceKey] || marketPrices[name] || 0);
+                                    const count = Number(values[countKey] || 0);
+                                    return {
+                                        name, countKey, priceKey, other, count, unitPrice,
+                                        itemTotalValue: unitPrice * count, isExcluded: excludedItems.has(countKey),
+                                    };
+                                });
+                                const included = calculatedItems.filter(item => item.count > 0 && !item.isExcluded);
+                                const valuation = summarizeRewardValue(included, g.bonusCost);
+                                const { totalValue } = valuation;
+                                const ready = included.length > 0 && valuation.canCalculate;
+                                const netProfit = valuation.difference;
                                     const isProfitable = netProfit >= 0;
-                                    const isPartial = !valuation.canCalculate || valuation.missingCount > 0;
+                                    const isPartial = !ready || valuation.missingCount > 0;
 
                                     return (
                                         <div
@@ -455,102 +373,37 @@ export default function MoreRewardCalculatorPage() {
                                                 </div>
                                             </div>
 
-                                            <div className="space-y-2">
-                                                <div className="flex justify-between items-end">
-                                                    <label className="text-[11px] font-bold text-gray-500">
-                                                        더보기 획득 재료
-                                                        <span className="font-normal text-gray-600">
-                                                            {" "}
-                                                            (클릭 시 제외)
-                                                        </span>
-                                                    </label>
-                                                </div>
-
-                                                <div className="bg-[var(--surface-0f1014)] rounded-lg border border-[var(--overlay-ink)]/5 p-3 space-y-2">
-                                                    {calculatedItems.map((item, idx) => {
-                                                        const iconPath =
-                                                            REWARD_ICONS[item.convName] ||
-                                                            REWARD_ICONS[item.originalName];
-
-                                                        return (
-                                                            <div
-                                                                key={idx}
-                                                                onClick={() =>
-                                                                    toggleExcludeItem(
-                                                                        gateKey,
-                                                                        item.originalName
-                                                                    )
-                                                                }
-                                                                className={`flex justify-between items-center text-[12px] p-1.5 -mx-1.5 rounded cursor-pointer transition-colors ${item.isExcluded
-                                                                    ? "opacity-40 hover:bg-[var(--overlay-ink)]/5"
-                                                                    : "hover:bg-[var(--overlay-ink)]/5"
-                                                                    }`}
-                                                                title="클릭하여 계산에서 제외/포함"
-                                                            >
-                                                                <span
-                                                                    className={`flex items-center gap-1.5 min-w-0 ${item.isExcluded
-                                                                        ? "text-gray-500 line-through"
-                                                                        : "text-gray-300"
-                                                                        }`}
-                                                                >
-                                                                    {iconPath ? (
-                                                                        <Image
-                                                                            src={iconPath}
-                                                                            alt={item.convName}
-                                                                            width={16}
-                                                                            height={16}
-                                                                            className={`w-4 h-4 object-contain shrink-0 ${item.isExcluded
-                                                                                ? "grayscale"
-                                                                                : ""
-                                                                                }`}
-                                                                        />
-                                                                    ) : (
-                                                                        <span className="w-4 h-4 bg-gray-800 rounded flex items-center justify-center text-[8px] text-gray-500 shrink-0">
-                                                                            ?
-                                                                        </span>
-                                                                    )}
-
-                                                                    <span className="truncate">
-                                                                        {item.convName}{" "}
-                                                                        <span
-                                                                            className={
-                                                                                item.isExcluded
-                                                                                    ? "text-gray-600"
-                                                                                    : "text-gray-500"
-                                                                            }
-                                                                        >
-                                                                            x{item.convCount}
-                                                                        </span>
-                                                                        {item.isConverted && (
-                                                                            <span className="ml-1 text-[10px] text-indigo-400">
-                                                                                환산
-                                                                            </span>
-                                                                        )}
-                                                                    </span>
-                                                                </span>
-
-                                                                <span
-                                                                    className={
-                                                                        item.isExcluded
-                                                                            ? "text-gray-600 line-through shrink-0"
-                                                                            : "text-gray-400 shrink-0"
-                                                                    }
-                                                                >
-                                                                    {item.unitPrice > 0 ? (
-                                                                        `${fmt(item.itemTotalValue)} G`
-                                                                    ) : (
-                                                                        <span className="text-gray-600 text-[10px] no-underline">
-                                                                            가격 미확인
-                                                                        </span>
-                                                                    )}
-                                                                </span>
-                                                            </div>
-                                                        );
-                                                    })}
-                                                </div>
+                                            <div className="space-y-2 text-xs text-gray-400">
+                                        <div className="grid grid-cols-[1.5fr_1fr_1fr] gap-2 text-center">
+                                            <span className="text-left">재료</span><span>수량</span><span>개당 가격 (G)</span>
+                                        </div>
+                                        {calculatedItems.map(item => (
+                                            <div key={item.name} className="grid grid-cols-[1.5fr_1fr_1fr] items-center gap-2">
+                                                <button type="button" aria-pressed={!item.isExcluded}
+                                                    onClick={() => toggleExcludeItem(gateKey, item.name)}
+                                                    className={item.isExcluded ? "text-left line-through opacity-50" : "text-left text-gray-200"}>
+                                                    {item.name}
+                                                </button>
+                                                {[item.countKey, ...(item.other ? [] : [item.priceKey])].map(key => {
+                                                    const price = key === item.priceKey;
+                                                    return <input key={key} inputMode={price ? "decimal" : "numeric"}
+                                                        aria-label={g.name + " " + item.name + (price ? " 단가" : item.other ? " 골드" : " 수량")}
+                                                        className="min-w-0 rounded bg-[var(--surface-0f1014)] p-2 text-right text-white"
+                                                        placeholder={price ? String(marketPrices[item.name] ?? "직접 입력") : "0"}
+                                                        value={values[key] ?? ""}
+                                                        onChange={event => {
+                                                            const value = event.target.value;
+                                                            if ((price ? /^\d*\.?\d*$/ : /^\d*$/).test(value)) {
+                                                                setValues(prev => ({ ...prev, [key]: value }));
+                                                            }
+                                                        }} />;
+                                                })}
+                                                {item.other && <span className="text-center">G</span>}
                                             </div>
+                                        ))}
+                                    </div>
 
-                                            <div
+                                    <div
                                                 className={`mt-auto pt-3 border-t flex items-center justify-between ${isPartial ? "border-[var(--overlay-ink)]/10" : isProfitable
                                                     ? "border-indigo-500/20"
                                                     : "border-red-500/20"
@@ -558,7 +411,7 @@ export default function MoreRewardCalculatorPage() {
                                             >
                                                 <div className="flex flex-col">
                                                     <span className="text-[11px] text-gray-400 font-medium">
-                                                        확인된 재료 가치: {valuation.canCalculate ? `${fmt(totalValue)} G` : "—"}
+                                                        확인된 재료 가치: {ready ? `${fmt(totalValue)} G` : "—"}
                                                     </span>
 
                                                     <span
@@ -567,8 +420,8 @@ export default function MoreRewardCalculatorPage() {
                                                             : "text-red-400"
                                                             }`}
                                                     >
-                                                        {valuation.label}
-                                                        {valuation.canCalculate && valuation.missingCount === 0 && (isProfitable ? (
+                                                        {included.length ? valuation.label : "수량 확인 중 · 직접 입력"}
+                                                        {ready && valuation.missingCount === 0 && (isProfitable ? (
                                                             <TrendingUp className="w-4 h-4" />
                                                         ) : (
                                                             <TrendingDown className="w-4 h-4" />
@@ -587,7 +440,7 @@ export default function MoreRewardCalculatorPage() {
                                                             : "text-red-400"
                                                             }`}
                                                     >
-                                                        {valuation.canCalculate ? `${isProfitable ? "+" : ""}${fmt(netProfit)} G` : "—"}
+                                                        {ready ? `${isProfitable ? "+" : ""}${fmt(netProfit)} G` : "—"}
                                                     </div>
                                                 </div>
                                             </div>
@@ -614,19 +467,4 @@ export default function MoreRewardCalculatorPage() {
             </div>
         </div>
     );
-}
-
-function ManualBonus() {
-    const [value, setValue] = useState("");
-    const [cost, setCost] = useState("");
-    return <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5">
-        <h2 className="font-bold">관문별 더보기 직접 계산</h2>
-        <div className="grid grid-cols-2 gap-3 text-sm">
-            <label>재료 합계 (G)<input inputMode="numeric" className="mt-2 w-full rounded bg-[var(--surface-0f1014)] p-3"
-                value={value} onChange={e => setValue(e.target.value.replace(/\D/g, ""))}/></label>
-            <label>더보기 비용 (G)<input inputMode="numeric" className="mt-2 w-full rounded bg-[var(--surface-0f1014)] p-3"
-                value={cost} onChange={e => setCost(e.target.value.replace(/\D/g, ""))}/></label>
-        </div>
-        {value && cost && <p aria-live="polite">비용 차감 후 가치 {(Number(value)-Number(cost)).toLocaleString()} G</p>}
-    </section>;
 }

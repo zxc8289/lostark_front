@@ -48,7 +48,7 @@ function getRaidIncome(raidName: string, raidPref: CharacterTaskPrefs["raids"][s
     return {
         raidName,
         difficulty: getSelectionLabel(raidName, raidPref),
-        missingReward: gates.some(gate => gate.pending),
+        missingReward: gates.some(gate => gate.pending || (goldMode === "character-bound" && gate.characterBoundGold === undefined)),
         gold: income.gold,
         boundGold: income.boundGold,
         totalGold: income.gold + income.boundGold,
@@ -138,7 +138,7 @@ export default function WeeklyIncomeTab() {
             <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                 <SummaryCard label="총 주간 수익" value={`${formatGold(summary.totalGold)} G`} valueClassName="text-white" />
                 <SummaryCard label="거래 가능 골드" value={`${formatGold(summary.gold)} G`} valueClassName="text-indigo-200" />
-                <SummaryCard label="귀속 골드" value={`${formatGold(summary.boundGold)} G`} valueClassName="text-blue-200" />
+                <SummaryCard label="귀속 골드" suffix={incomeRows.some(row => row.raids.some(raid => raid.missingReward)) ? "일부 확인 중" : undefined} value={`${formatGold(summary.boundGold)} G`} valueClassName="text-blue-200" />
                 <SummaryCard
                     label="계산 대상"
                     value={`${summary.goldCharacterCount}명`}
@@ -179,7 +179,7 @@ export default function WeeklyIncomeTab() {
                                         <div className="flex flex-wrap justify-center gap-2">
                                             {row.raids.map((raid) => (
                                                 <span key={`${row.name}-${raid.raidName}`} className="rounded-full bg-[var(--overlay-ink)]/5 px-2.5 py-1 text-xs font-bold text-gray-300">
-                                                    {raid.raidName} {raid.difficulty}{raid.missingReward && " · 미등록"}
+                                                    {raid.raidName} {raid.difficulty}{raid.missingReward && " · 확인 중"}
                                                 </span>
                                             ))}
                                         </div>

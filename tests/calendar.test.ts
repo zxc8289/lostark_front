@@ -92,21 +92,19 @@ test("a response for another date is rejected instead of appearing under the sel
     await assert.rejects(fetchCalendarDate("2026-11-10", new AbortController().signal));
 });
 
-test("calendar API validates dates and falls back to another key without exposing failures as empty schedules", async t => {
-    const original = process.env.LOSTARK_OPENAPI_JWT;
-    process.env.LOSTARK_OPENAPI_JWT = "calendar-test-first,calendar-test-second";
-    t.after(() => {
-        if (original === undefined) delete process.env.LOSTARK_OPENAPI_JWT;
-        else process.env.LOSTARK_OPENAPI_JWT = original;
-    });
-    assert.equal((await GET(new Request("http://localhost/api/lostark/calendar?date=2026-02-30"))).status, 400);
-    let calls = 0;
-    t.mock.method(globalThis, "fetch", async () => ++calls === 1 ? new Response(null, { status: 429 }) : Response.json([content(["2026-11-10T19:00:00"])]));
-    const response = await GET(new Request("http://localhost/api/lostark/calendar?date=2026-11-10"));
-    assert.equal(response.status, 200);
-    assert.equal((await response.json()).islands.length, 1);
-    assert.equal(calls, 2);
-    t.mock.restoreAll();
-    t.mock.method(globalThis, "fetch", async () => Response.json({ error: "upstream unavailable" }));
-    assert.equal((await GET(new Request("http://localhost/api/lostark/calendar?date=2026-11-10"))).status, 502);
+test("calendar validates dates and supplies official schedules without the removed endpoint", async t => {
+    const fetch = t.mock.method(globalThis, "fetch", async () => { throw Error("Unexpected fetch"); });
+    const request = (date: string) => GET(new Request("http://localhost/api/lostark/calendar?date=" + date));
+    assert.equal((await request("2026-02-30")).status, 400);
+    const friday = await (await request("2026-12-25")).json();
+    assert.equal(friday.adventureIslandTimes.length, 47);
+    assert.equal(friday.adventureIslandTimes[0], "06:30");
+    assert.equal(friday.adventureIslandTimes.at(-1), "05:30");
+    assert.equal(friday.dynamicPortalTimes.length, 48);
+    assert.equal(friday.dynamicPortalTimes[0], "06:00");
+    assert.equal(friday.dynamicPortalTimes.at(-1), "05:30");
+    assert.equal(friday.worldBossTimes.length, 16);
+    assert.equal(friday.worldBossTimes.at(-1), "02:00");
+    assert.deepEqual((await (await request("2026-12-23")).json()).worldBossTimes, []);
+    assert.equal(fetch.mock.callCount(), 0);
 });

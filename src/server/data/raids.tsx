@@ -687,14 +687,46 @@ export const historicalRaids: Record<
 // Keep old keys for stored checklists and dated examples. Updated rows take precedence over matching historical difficulties.
 export const WINTER_RAIDS = ["세르카", "벨가르딘", "지평의 성당"] as const;
 type WinterRaid = typeof WINTER_RAIDS[number];
-type VerifiedDifficulty = Omit<Difficulty, "pending" | "previous" | "gold" | "boundGold" | "entryCombatPower"> & {
-    entryCombatPower: number;
-    gates: (RaidGate & { characterBoundGold: number })[];
-};
-export const winterRewards: Record<WinterRaid, Partial<Record<DifficultyKey, VerifiedDifficulty>>> = {
-    "세르카": {},
-    "벨가르딘": {},
-    "지평의 성당": {},
+// 2026-12-23 공식 표 (총 골드에는 귀속 골드가 포함됨)
+// https://cdn-lostark.game.onstove.com/uploadfiles/97f8fbe1de1f40a4ad8fd25d347c96f4.html
+type GateReward = [total: number, bound: number, bonusCost: number];
+
+function difficulty(level: number, entryCombatPower: number, first: GateReward, second: GateReward): Difficulty {
+  const gates = [first, second].map(([total, boundGold, bonusCost], i) => ({
+    index: i + 1, name: (i + 1) + "관문", gold: total - boundGold, boundGold, bonusCost,
+    rewards: "", bonusRewards: "",
+  }));
+  return {
+    level, entryCombatPower, gates,
+    gold: gates[0].gold + gates[1].gold,
+    boundGold: gates[0].boundGold + gates[1].boundGold,
+  };
+}
+
+export const winterRewards: Record<WinterRaid, Partial<Record<DifficultyKey, Difficulty>>> = {
+  "지평의 성당": {
+    노말: difficulty(1700, 1000, [13500,13500,4320], [16500,16500,5280]),
+    "동료 하드": difficulty(1715, 2350, [16000,16000,5120], [24000,24000,7680]),
+    "동료 마스터": difficulty(1740, 3900, [20000,20000,6400], [30000,30000,9600]),
+    하드: difficulty(1715, 2350, [16000,16000,5120], [24000,24000,7680]),
+    마스터: difficulty(1740, 3900, [20000,20000,6400], [30000,30000,9600]),
+  },
+  세르카: {
+    노말: difficulty(1700, 1250, [13500,13500,4320], [16500,16500,5280]),
+    "동료 하드": difficulty(1715, 2650, [16500,16500,5280], [25500,25500,8160]),
+    "동료 마스터": difficulty(1740, 4400, [20000,20000,6400], [30000,30000,9600]),
+    하드: difficulty(1715, 2650, [16500,12375,5280], [25500,19125,8160]),
+    마스터: difficulty(1740, 4400, [20000,10000,6400], [30000,15000,9600]),
+    나메: difficulty(1765, 6900, [25600,6400,8190], [38400,9600,12290]),
+  },
+  벨가르딘: {
+    노말: difficulty(1715, 2000, [16000,16000,5120], [24000,24000,7680]),
+    "동료 하드": difficulty(1740, 3400, [20000,20000,6400], [30000,30000,9600]),
+    "동료 마스터": difficulty(1765, 5700, [24800,24800,7940], [37200,37200,11900]),
+    하드: difficulty(1740, 3400, [20000,10000,6400], [30000,15000,9600]),
+    마스터: difficulty(1765, 5700, [24800,6200,7940], [37200,9300,11900]),
+    나메: difficulty(1790, 8800, [30000,0,9600], [45000,0,14400]),
+  },
 };
 
 export function isWinterRaid(name: string): name is WinterRaid {
@@ -702,7 +734,7 @@ export function isWinterRaid(name: string): name is WinterRaid {
 }
 
 export function isPartyDifficulty(raid: string, key: string) {
-    return isWinterRaid(raid) ? ["하드", "마스터", "나메"].includes(key) : key !== "싱글";
+    return isWinterRaid(raid) ? Object.hasOwn(winterRewards[raid], key) && ["하드", "마스터", "나메"].includes(key) : key !== "싱글";
 }
 
 export function raidDifficultyLabel(raid: string, key: string) {
@@ -712,28 +744,18 @@ export function raidDifficultyLabel(raid: string, key: string) {
     return isPartyDifficulty(raid, key) ? "파티 " + (key === "나메" ? "나이트메어" : key) : key;
 }
 
-function newDifficulty(raid: WinterRaid, key: DifficultyKey): Difficulty {
-    const data = winterRewards[raid][key];
-    if (data) return {
-        ...data,
-        gold: data.gates.reduce((sum, gate) => sum + gate.gold, 0),
-        boundGold: data.gates.reduce((sum, gate) => sum + gate.boundGold, 0),
-    };
-    const previous = historicalRaids[raid].difficulty[key];
-    if (previous) return { ...previous, previous: true };
-    // New modes without a matching reward table can still be checked off.
-    return { pending: true, level: 0, gold: 0, boundGold: 0,
-        gates: Array.from({length: historicalRaids[raid].gates}, (_, i) => ({
-            index: i + 1, name: (i + 1) + "관문", gold: 0, boundGold: 0, bonusCost: 0, rewards: "", bonusRewards: "",
-        })),
-    };
-}
-
+// 과거 공략에서 사용하는 원본 표는 그대로 두고 현행 숙제용 표만 변환한다.
 export const raidInformation: typeof historicalRaids = Object.fromEntries(
-    Object.entries(historicalRaids).map(([name, raid]) => {
-        if (!isWinterRaid(name)) return [name, raid];
-        const keys: DifficultyKey[] = ["노말", "동료 하드", "동료 마스터", "하드", "마스터"];
-        if (name !== "지평의 성당") keys.push("나메");
-        return [name, {...raid, difficulty: Object.fromEntries(keys.map(key => [key, newDifficulty(name, key)]))}];
-    }),
+  Object.entries(historicalRaids).map(([name, raid]) => {
+    if (isWinterRaid(name)) return [name, { ...raid, difficulty: winterRewards[name] }];
+    const behemoth = name === "베히모스";
+    const difficulty = Object.fromEntries(Object.entries(raid.difficulty).map(([key, data]) => {
+      const gates = (behemoth ? data.gates.slice(-1) : data.gates).map(gate => ({
+        ...gate, ...(behemoth && { index: 1, name: "1관문" }),
+        gold: 0, boundGold: 0, bonusCost: 0, rewards: "", bonusRewards: "",
+      }));
+      return [key, { ...data, gold: 0, boundGold: 0, gates }];
+    }));
+    return [name, { ...raid, gates: behemoth ? 1 : raid.gates, difficulty }];
+  }),
 );

@@ -1,9 +1,10 @@
-import { raidDifficultyLabel, historicalRaids, raidInformation, type DifficultyKey } from "@/server/data/raids";
+import { isPartyDifficulty, raidDifficultyLabel, historicalRaids, raidInformation, type DifficultyKey } from "@/server/data/raids";
 
 export type GateDifficulties = Partial<Record<number, DifficultyKey>>;
 export type RaidDifficultySelection = {
     difficulty: DifficultyKey;
     gateDifficulties?: GateDifficulties;
+    manualBoundGold?: Record<string, number>;
 };
 
 type RaidEntryRequirements = {
@@ -16,7 +17,7 @@ export function meetsRaidEntryRequirements(
     itemLevel: number,
     combatPower?: string | number,
 ) {
-    if (itemLevel < requirements.level) return false;
+    if (!Number.isFinite(itemLevel) || itemLevel < requirements.level) return false;
     if (requirements.entryCombatPower === undefined) return true;
 
     const power = Number(String(combatPower ?? "").replace(/,/g, ""));
@@ -35,7 +36,13 @@ export function getRaidGateIndices(raidName: string): number[] {
 }
 
 function getStoredDifficulty(raidName: string, key: DifficultyKey) {
-    return raidInformation[raidName]?.difficulty[key] ?? historicalRaids[raidName]?.difficulty[key];
+    const active = raidInformation[raidName]?.difficulty[key];
+    if (active) return active;
+    const old = historicalRaids[raidName]?.difficulty[key];
+    if (!old) return undefined;
+    return { ...old, pending: true, gold: 0, boundGold: 0,
+        gates: old.gates.map(gate => ({ ...gate, gold: 0, boundGold: 0, bonusCost: 0, rewards: "", bonusRewards: "" })),
+    };
 }
 
 export function getSelectedRaidGates(raidName: string, selection: RaidDifficultySelection) {
@@ -45,7 +52,12 @@ export function getSelectedRaidGates(raidName: string, selection: RaidDifficulty
         const difficulty = getGateDifficulty(selection, index);
         const data = getStoredDifficulty(raidName, difficulty);
         const gate = data?.gates.find(candidate => candidate.index === index);
-        return gate ? [{ ...gate, difficulty, pending: !!data?.pending }] : [];
+        if (!gate) return [];
+        const amount = selection.manualBoundGold?.[difficulty + ":" + index];
+        const manual = Number.isSafeInteger(amount) && amount! >= 0 && !data?.pending ? amount : undefined;
+        return [{ ...gate, difficulty, pending: !!data?.pending,
+            characterBoundGold: gate.characterBoundGold ?? manual }];
+
     });
 }
 
@@ -91,14 +103,53 @@ export function getSelectionLabel(raidName: string, selection: RaidDifficultySel
     return gates.map((gate, index) => `${gate.index}관 ${display(labels[index])}`).join(" · ");
 }
 
-export function bestAvailableDifficulty(raid: string, ilvl: number, power?: string | number): DifficultyKey | undefined {
-    const options = raidInformation[raid].difficulty;
-    const keys = Object.keys(options) as DifficultyKey[];
-    return keys.filter(key => {
-        const d = options[key];
-        return d && !d.pending && meetsRaidEntryRequirements(d, ilvl, power);
-    }).sort((a,b) => {
-        const x = options[a]!, y = options[b]!;
-        return (y.gold + y.boundGold) - (x.gold + x.boundGold) || y.level - x.level;
-    })[0];
+export const RAID_SORT_OPTIONS = [
+    { value: "latest", label: "최신순" },
+    { value: "gold", label: "골드순" },
+    { value: "trade", label: "거래 골드순" },
+] as const;
+export type RaidSortMode = typeof RAID_SORT_OPTIONS[number]["value"];
+
+export function readRaidSortMode(saved: unknown): RaidSortMode {
+    return RAID_SORT_OPTIONS.find(option => option.value === saved)?.value ?? "trade";
+}
+
+type Recommendation = { raidName: string; difficulty: DifficultyKey; gold: number; totalGold: number };
+
+export function compareRaidRewards(a: Recommendation, b: Recommendation, sort: RaidSortMode, boundOnly: boolean) {
+    const date = raidInformation[b.raidName].releaseDate.localeCompare(raidInformation[a.raidName].releaseDate);
+    return (sort === "latest" ? date : 0)
+        || (!boundOnly && sort === "trade" ? b.gold - a.gold : 0)
+        || b.totalGold - a.totalGold
+        || Number(isPartyDifficulty(b.raidName, b.difficulty)) - Number(isPartyDifficulty(a.raidName, a.difficulty))
+        || date;
+}
+
+export function bestAvailableDifficulty(raidName: string, ilvl: number, power?: string | number, boundOnly = false, sort: RaidSortMode = "trade"): DifficultyKey | undefined {
+    const options = raidInformation[raidName].difficulty;
+    return (Object.keys(options) as DifficultyKey[]).flatMap(difficulty => {
+        const d = options[difficulty];
+        if (!d || d.pending || !meetsRaidEntryRequirements(d, ilvl, power)) return [];
+        return [{ raidName, difficulty, gold: d.gold, totalGold: d.gold + d.boundGold, level: d.level }];
+    }).sort((a,b) => compareRaidRewards(a,b,sort,boundOnly) || b.level - a.level)[0]?.difficulty;
+}
+
+// 기존 16인 파티를 읽을 때 두 번째 8명의 배정과 예약을 유지한다.
+export function normalizeRaidGroups<T extends {
+    id: string; raidName: string; groupName: string; maxMembers: number;
+    slots: unknown[]; gateDifficulties?: GateDifficulties;
+}>(groups: T[]): T[] {
+    return groups.flatMap(group => {
+        if (group.raidName !== "베히모스" || group.maxMembers !== 16) return [group];
+        const gate = group.gateDifficulties?.[2];
+        const first = {
+            ...group, maxMembers: 8, slots: group.slots.slice(0, 8),
+            gateDifficulties: gate ? { 1: gate } : {},
+        };
+        const remaining = group.slots.slice(8);
+        if (!remaining.some(Boolean)) return [first];
+        return [first, {
+            ...first, id: group.id + "-second", groupName: group.groupName + " (2)", slots: remaining,
+        }];
+    });
 }

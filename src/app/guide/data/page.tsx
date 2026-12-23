@@ -18,7 +18,7 @@ export default function DataGuidePage() {
         <p className="px-5 text-xs text-gray-500 sm:px-0">문서 수정: <time dateTime="2026-12-23">2026. 12. 23</time> · 작성: 로아체크</p>
         <GuidePanel id="sources" title="자료의 종류와 검증 범위">
       <p>캐릭터 정보와 시세 조회는 <a className="text-[#A6AEFF] underline" href="https://developer-lostark.game.onstove.com/">로스트아크 Open API</a>를 사용합니다. 공식 API가 제공하는 범위와 조회 시점의 응답을 바탕으로 하며 실시간 체결가를 보장하지 않습니다.</p>
-      <p>레이드 입장 규칙은 아래 공식 가이드와 대조한 범위를 공개합니다. 보상 수량은 운영자가 인게임에서 직접 확인해 정리하고, 딜 지분은 운영자가 조사해 구성한 자체 계산 기준을 사용합니다. 문서 수정일과 게임 패치 적용일은 구분합니다. 패치 내역은 <a className="text-[#A6AEFF] underline" href="https://lostark.game.onstove.com/News/Update/List">공식 업데이트 내역</a>과 게임 화면을 함께 확인해 주세요.</p>
+      <p>레이드 입장 규칙은 아래 공식 가이드와 대조한 범위를 공개합니다. 2부 골드와 더보기 비용은 공식 보상표에서 확인했습니다. 더보기 재료 수량과 2부 딜 지분의 보스 체력은 직접 입력한 값을 사용합니다. 문서 수정일과 게임 패치 적용일은 구분합니다. 패치 내역은 <a className="text-[#A6AEFF] underline" href="https://lostark.game.onstove.com/News/Update/List">공식 업데이트 내역</a>과 게임 화면을 함께 확인해 주세요.</p>
       <p>숙제 완료 여부와 파티 진행도는 사용자가 기록한 상태입니다. 체험 화면의 샘플 데이터는 실제 계정이나 실측 플레이 기록이 아닙니다.</p>
     </GuidePanel>
     <DataEvidencePanel />

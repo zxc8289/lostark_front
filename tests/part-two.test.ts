@@ -5,41 +5,83 @@ import { getWeeklyGoldRaidOptions, recommendWeeklyGoldRaids, calculateWeeklyGold
 import { CRAFT_OUTPUTS, winterRecipe } from "../src/app/lib/calculators/craft-recipes";
 import { GEM_NAMES, WINTER_GEM_RECIPES } from "../src/app/lib/calculators/gem-comparison";
 import { changeTaskRuns, countDirectRequests, getDefaultTaskStatus, getTaskDisplayStatus, toggleGeneralTask, calculateAllGeneralTasks } from "../src/app/lib/tasks/general-task-utils";
-import { getSelectionLabel, getSelectedRaidGates } from "../src/app/lib/tasks/raid-gates";
+import { difficultyTone, difficultyStyles, gateStyles } from "../src/app/lib/tasks/raid-display";
+import { normalizeRaidGroups, getSelectionLabel, getSelectedRaidGates } from "../src/app/lib/tasks/raid-gates";
 import { autoSelectGoldRaids, buildAutoSetupForRoster, computeRaidSummaryForRoster, migrateLegacyPrefs } from "../src/app/lib/tasks/raid-utils";
 import { getSelectedGoldRaids, resolveGoldDesignations } from "../src/app/lib/tasks/raid-reward-policy";
 import { marketRoute, unitPrice } from "../src/server/market-prices";
 
 import { historicalRaids, raidInformation, WINTER_RAIDS, winterRewards } from "../src/server/data/raids";
 
-test("available reward rows work independently of unregistered modes", () => {
+test("December 23 table has 17 modes with disjoint tradable and bound amounts", () => {
     const options = getWeeklyGoldRaidOptions();
+    assert.equal(options.length, 17);
     for (const raid of WINTER_RAIDS) {
-        for (const [key, data] of Object.entries(raidInformation[raid].difficulty)) {
-            const difficulty = key as WeeklyGoldRaidOption["difficulty"];
-            if (winterRewards[raid][difficulty]) {
-                assert.ok(!data.previous && !data.pending);
-                continue;
-            }
-            const previous = historicalRaids[raid].difficulty[difficulty];
-            const option = options.find(o => o.raidName === raid && o.difficulty === key);
-            if (previous) {
-                assert.equal(data.previous, true);
-                assert.deepEqual(data.gates, previous.gates);
-                assert.equal(option?.totalGold, previous.gold + previous.boundGold);
-                assert.equal(option?.characterBoundGold, previous.gold + previous.boundGold);
-            } else {
-                assert.ok(data.pending);
-                assert.equal(option, undefined);
-                assert.ok(getSelectedRaidGates(raid, { difficulty }).length > 0);
-            }
+        for (const [key, data] of Object.entries(winterRewards[raid])) {
+            assert.ok(data.entryCombatPower && !data.pending && !data.previous);
+            assert.equal(data.gates.length, 2);
+            assert.equal(data.gold, data.gates.reduce((sum,g) => sum + g.gold, 0));
+            assert.equal(data.boundGold, data.gates.reduce((sum,g) => sum + g.boundGold, 0));
+            if (raid === "지평의 성당" || key === "노말" || key.startsWith("동료")) assert.equal(data.gold, 0);
+            assert.ok(data.gates.every(g => g.bonusCost > 0));
         }
+    }
+    const hard = raidInformation.세르카.difficulty.하드!;
+    assert.deepEqual([hard.gold, hard.boundGold], [10500, 31500]);
+    assert.deepEqual(raidInformation.세르카.difficulty.나메!.gates.map(g => g.bonusCost), [8190,12290]);
+    assert.deepEqual(raidInformation.벨가르딘.difficulty.마스터!.gates.map(g => g.bonusCost), [7940,11900]);
+});
+
+test("power thresholds, party tie-break and default gold order agree across both tools", () => {
+    const cases: [number, string, string[], number, number][] = [
+        [1699, "9000", [], 0, 0],
+        [1700, "999", [], 0, 0],
+        [1700, "1,000", ["지평의 성당__노말"], 0, 30000],
+        [1700, "1250", ["지평의 성당__노말", "세르카__노말"], 0, 60000],
+        [1740, "4400", ["벨가르딘__하드", "세르카__마스터"], 50000, 50000],
+        [1765, "6900", ["세르카__나메", "벨가르딘__마스터"], 94500, 31500],
+        [1790, "8,800", ["벨가르딘__나메", "세르카__나메"], 123000, 16000],
+    ];
+    for (const [level, combatPower, ids, gold, bound] of cases) {
+        const recommendations = recommendWeeklyGoldRaids(level, getWeeklyGoldRaidOptions(), "trade", { combatPower });
+        assert.deepEqual(recommendations.map(r => r.id), ids);
+        assert.equal(recommendations.reduce((s,r) => s + r.gold, 0), gold);
+        assert.equal(recommendations.reduce((s,r) => s + r.boundGold, 0), bound);
+        const prefs = autoSelectGoldRaids(level, undefined, undefined, combatPower);
+        assert.deepEqual([...getSelectedGoldRaids(prefs)].map(n => n + "__" + prefs.raids[n].difficulty), ids);
+    }
+    const latest = autoSelectGoldRaids(1790, undefined, "latest", "8800");
+    assert.deepEqual(latest.order, ["벨가르딘", "지평의 성당"]);
+    assert.deepEqual(autoSelectGoldRaids(1790, latest), latest);
+    assert.deepEqual(autoSelectGoldRaids(1699, latest, "gold", "9000"), latest);
+});
+
+test("Behemoth transfers only the second gate once, and archived rewards stay separate", () => {
+    assert.equal(raidInformation.베히모스.gates, 1);
+    assert.equal(raidInformation.베히모스.difficulty.노말!.gates[0].gold, 0);
+    assert.equal(historicalRaids.베히모스.difficulty.노말!.gates.length, 2);
+    for (const gates of [[1],[1,2]]) {
+        const prefs = migrateLegacyPrefs({raids:{베히모스:{enabled:true, difficulty:"노말", gates}}});
+        assert.deepEqual(prefs.raids.베히모스.gates, gates.includes(2) ? [1] : []);
+        assert.deepEqual(prefs.raids.베히모스.legacyGates, gates);
+        assert.deepEqual(migrateLegacyPrefs(prefs), prefs);
     }
 });
 
-test("both auto setup priorities select two raids and show the same totals as the calculator", () => {
+test("old Behemoth assignments split into two parties without losing members or schedules", () => {
+    const slots = Array.from({length:16}, (_,i) => ({name: "멤버" + i}));
+    const old = {id:"original", raidName:"베히모스", groupName:"금요일", scheduleTime:"20:30", maxMembers:16, slots};
+    const groups = normalizeRaidGroups([old]);
+    assert.equal(groups.length, 2);
+    assert.deepEqual(groups.flatMap(g => g.slots), slots);
+    assert.ok(groups.every(g => g.maxMembers === 8 && g.scheduleTime === "20:30"));
+    assert.deepEqual(normalizeRaidGroups(groups), groups);
+    assert.equal(normalizeRaidGroups([{...old, slots: [...slots.slice(0,8), ...Array(8).fill(null)]}]).length, 1);
+});
+
+test("all three auto setup priorities select two raids and show the same totals as the calculator", () => {
     const roster = [{ name: "테스트", class: "바드", server: "루페온", itemLevelNum: 1800, itemLevel: "1800", combatPower: "9999999" }];
-    for (const mode of ["latest", "gold"] as const) {
+    for (const mode of ["latest", "gold", "trade"] as const) {
         const setup = buildAutoSetupForRoster(roster, {}, 6, mode);
         const prefs = setup.nextPrefsByChar.테스트;
         const options = recommendWeeklyGoldRaids(1800, getWeeklyGoldRaidOptions(), mode, { combatPower: roster[0].combatPower });
@@ -87,7 +129,7 @@ test("legacy modes, order, notes and cleared gates survive reward rules", () => 
         order:["1막-에기르","지평의 성당","벨가르딘","세르카"]};
     const migrated = migrateLegacyPrefs(structuredClone(prefs));
     assert.deepEqual(migrated, prefs);
-    assert.deepEqual([...getSelectedGoldRaids(migrated)], ["지평의 성당","벨가르딘"]);
+    assert.deepEqual([...getSelectedGoldRaids(migrated)], []);
     assert.equal(getSelectedRaidGates("세르카", old).length, 2);
     assert.equal(getSelectionLabel("세르카",{difficulty:"동료 마스터"}), "동료 마스터");
     assert.equal(getSelectionLabel("세르카",{difficulty:"마스터"}), "파티 마스터");
@@ -127,7 +169,7 @@ test("market route never substitutes a different item and caches matching listin
     const response = await get();
     assert.deepEqual((await response.json()).prices, {[GEM_NAMES[10]]:100});
     await get();
-    assert.equal(fake.mock.callCount(),3);
+    assert.equal(fake.mock.callCount(),2);
 });
 
 test("old adventure islands stop appearing on December 23 even with a stale category", () => {
@@ -154,8 +196,8 @@ test("auto setup with seven or more characters hides the third raid and includes
         for (const entry of Object.values(prefs.raids)) assert.deepEqual(entry.gates, [1]);
         const extra = computeRaidSummaryForRoster(visible.slice(6), setup.nextPrefsByChar, setup.nextGoldByChar, roster);
         assert.equal(extra.totalGold, 0);
-        assert.ok(extra.totalBoundGold > 0);
-        assert.ok(extra.totalRemainingBoundGold < extra.totalBoundGold);
+        assert.equal(extra.totalBoundGold, 0);
+        assert.equal(extra.pendingBoundGold, true);
         const characters = visible.map(c => ({
             id: c.name, name: c.name, itemLevel: c.itemLevelNum, earnsGold: setup.nextGoldByChar[c.name],
             raidIds: Object.entries(setup.nextPrefsByChar[c.name].raids).filter(([,p]) => p.enabled)
@@ -166,7 +208,8 @@ test("auto setup with seven or more characters hides the third raid and includes
         assert.equal(summary.totalGold, weekly.gold);
         assert.equal(summary.totalBoundGold, weekly.boundGold);
         assert.equal(weekly.characters[6].gold, 0);
-        assert.ok(weekly.characters[6].boundGold > 0);
+        assert.equal(weekly.characters[6].boundGold, 0);
+        assert.equal(weekly.characters[6].pendingBoundGold, true);
     }
 });
 
@@ -205,4 +248,47 @@ test("gold designation defaults to six per account even with hidden characters a
     const setup = buildAutoSetupForRoster(roster.map(c => ({ ...c, server: "루페온", class: "바드", combatPower: "9999999" })), {}, 7);
     assert.equal(setup.nextGoldByChar.캐릭0, false);
     assert.equal(setup.nextPrefsByChar.캐릭0.order?.length, 2);
+});
+
+test("trade order uses tradable gold, gold order uses all gold, latest uses release date", () => {
+    const options = getWeeklyGoldRaidOptions();
+    for (const [sort, names] of [
+        ["trade", ["벨가르딘", "세르카"]],
+        ["gold", ["벨가르딘", "지평의 성당"]],
+        ["latest", ["벨가르딘", "지평의 성당"]],
+    ] as const) {
+        assert.deepEqual(autoSelectGoldRaids(1740, undefined, sort, "4400").order, names);
+        assert.deepEqual(recommendWeeklyGoldRaids(1740, options, sort, {combatPower:4400}).map(r => r.raidName), names);
+    }
+    assert.deepEqual(autoSelectGoldRaids(1790, undefined, "gold", "8800").order, ["벨가르딘", "세르카"]);
+});
+
+test("manual bound rewards stay scoped to each character, difficulty and gate, including zero", () => {
+    const roster = Array.from({length:7}, (_,i) => ({name:String(i), server:"루페온", itemLevelNum:1790}));
+    const raid = {enabled:true, isGold:true, difficulty:"하드" as const, gates:[1], manualBoundGold:{"하드:1":123, "하드:2":0}};
+    const summary = computeRaidSummaryForRoster(roster, {"6":{raids:{세르카:raid}}});
+    assert.equal(summary.totalBoundGold,123);
+    assert.equal(summary.totalRemainingBoundGold,0);
+    assert.equal(summary.pendingBoundGold,false);
+    assert.equal(getSelectedRaidGates("세르카",{...raid,difficulty:"마스터"})[0].characterBoundGold,undefined);
+    const options = getWeeklyGoldRaidOptions();
+    const rows = roster.map((c,i) => ({name:c.name, id:c.name, itemLevel:1790, earnsGold:i<6, raidIds:["세르카__하드"],
+        manualBoundGold:{"세르카__하드":123}}));
+    const weekly = calculateWeeklyGoldRoster(rows, options, true);
+    assert.equal(weekly.characters[6].boundGold,123);
+    assert.equal(weekly.characters[6].pendingBoundGold,false);
+    assert.equal(weekly.characters[0].boundGold,31500);
+});
+
+test("master has its own gold tone in companion and party modes without changing hard or nightmare", () => {
+    for (const key of ["동료 마스터", "마스터"]) {
+        const tone = difficultyTone(key);
+        assert.equal(tone, "마스터");
+        assert.match(gateStyles[tone].check, /F5B83D/);
+        assert.equal(difficultyStyles[tone].check, gateStyles[tone].check);
+        assert.notEqual(difficultyStyles[tone].badge, difficultyStyles.나메.badge);
+    }
+    assert.equal(difficultyTone("동료 하드"), "하드");
+    assert.match(gateStyles[difficultyTone("하드")].check, /FF5252/);
+    assert.match(gateStyles[difficultyTone("나메")].check, /6D28D9/);
 });

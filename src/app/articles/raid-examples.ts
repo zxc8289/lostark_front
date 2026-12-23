@@ -1,10 +1,10 @@
-import { raidInformation } from "@/server/data/raids";
+import { historicalRaids } from "@/server/data/raids";
 import type { ArticleContent } from "../components/EditorialArticle";
 
 type Section = ArticleContent["sections"][number];
 const gold = (value: number) => `${value.toLocaleString("ko-KR")} G`;
 export const exampleRaids = ["1막-에기르", "2막-아브렐슈드", "3막-모르둠"] as const;
-const aegir = raidInformation["1막-에기르"].difficulty.노말!;
+const aegir = historicalRaids["1막-에기르"].difficulty.노말!;
 export const raidExampleNote = "보상과 비용은 운영자가 인게임에서 직접 확인해 정리한 보상표를 사용하며, 로아체크 계산기와 같은 데이터입니다. 예시 단가는 설명을 위한 가정이며 실시간 시세가 아닙니다.";
 
 // 분량을 늘리기 위한 가상 A/B 재료 대신 실제 계산기와 같은 보상표를 읽습니다.
@@ -36,7 +36,7 @@ export const moreRewardSections: Section[] = [
 ];
 
 export const weeklyRaidSection: Section = {
-  title: "1680 캐릭터의 에기르·아브렐슈드·모르둠 노말 계획",
+  title: "2026년 10월 기준 · 1680 캐릭터의 에기르·아브렐슈드·모르둠 노말 계획",
   paragraphs: ["아이템 레벨 1680 캐릭터가 세 레이드의 노말을 모두 클리어한다는 계획입니다. 입장에 필요한 퀘스트·장비·파티 조건은 별도이며, 레벨만으로 클리어 가능성을 판단하지 않습니다. 거래 가능 골드와 귀속 골드를 나누고 더보기는 지출로 따로 기록하세요."],
-  table: { caption: "세 레이드 노말 전체 관문 · 골드 획득 대상으로 지정한 캐릭터", headers: ["레이드", "거래 가능", "귀속", "전체 더보기 비용"], rows: [...exampleRaids.map(name => {const d = raidInformation[name].difficulty.노말!;return [name, gold(d.gates.reduce((s,g)=>s+g.gold,0)), gold(d.gates.reduce((s,g)=>s+g.boundGold,0)), gold(d.gates.reduce((s,g)=>s+g.bonusCost,0))];}), ["합계", gold(exampleRaids.reduce((s,n)=>s+raidInformation[n].difficulty.노말!.gates.reduce((v,g)=>v+g.gold,0),0)), gold(exampleRaids.reduce((s,n)=>s+raidInformation[n].difficulty.노말!.gates.reduce((v,g)=>v+g.boundGold,0),0)), gold(exampleRaids.reduce((s,n)=>s+raidInformation[n].difficulty.노말!.gates.reduce((v,g)=>v+g.bonusCost,0),0))]] },
+  table: { caption: "세 레이드 노말 전체 관문 · 골드 획득 대상으로 지정한 캐릭터", headers: ["레이드", "거래 가능", "귀속", "전체 더보기 비용"], rows: [...exampleRaids.map(name => {const d = historicalRaids[name].difficulty.노말!;return [name, gold(d.gates.reduce((s,g)=>s+g.gold,0)), gold(d.gates.reduce((s,g)=>s+g.boundGold,0)), gold(d.gates.reduce((s,g)=>s+g.bonusCost,0))];}), ["합계", gold(exampleRaids.reduce((s,n)=>s+historicalRaids[n].difficulty.노말!.gates.reduce((v,g)=>v+g.gold,0),0)), gold(exampleRaids.reduce((s,n)=>s+historicalRaids[n].difficulty.노말!.gates.reduce((v,g)=>v+g.boundGold,0),0)), gold(exampleRaids.reduce((s,n)=>s+historicalRaids[n].difficulty.노말!.gates.reduce((v,g)=>v+g.bonusCost,0),0))]] },
 };

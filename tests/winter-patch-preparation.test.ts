@@ -25,14 +25,14 @@ test("gold policy filters rewards without deleting saved raid selections", () =>
     assert.equal(isRaidBonusAvailable("종막-카제로스", afterPatch), false);
 });
 
-test("character-bound gold uses existing rewards after six designations unless a separate amount exists", () => {
+test("unconfirmed character-bound rewards are not estimated after six designations", () => {
     const policy = getRaidRewardPolicy(1);
     const gate = { index: 1, name: "1관문", gold: 30, boundGold: 12, bonusCost: 3, rewards: "", bonusRewards: "" };
     assert.equal(getRaidGoldMode(false, 5, policy), "none");
     assert.equal(getRaidGoldMode(false, 6, getRaidRewardPolicy(null)), "none");
     const mode = getRaidGoldMode(false, 6, policy);
     assert.equal(mode, "character-bound");
-    assert.deepEqual(getNetGateGold("세르카", gate, mode, true, policy), { gold: 0, boundGold: 39 });
+    assert.deepEqual(getNetGateGold("세르카", gate, mode, true, policy), { gold: 0, boundGold: 0 });
     assert.deepEqual(getNetGateGold("세르카", { ...gate, characterBoundGold: 0 }, mode, false, policy), { gold: 0, boundGold: 0 });
     assert.deepEqual(getNetGateGold("세르카", { ...gate, characterBoundGold: 10 }, mode, true, policy), { gold: 0, boundGold: 7 });
     assert.deepEqual(getNetGateGold("종막-카제로스", gate, "standard", true, policy), { gold: 0, boundGold: 0 });

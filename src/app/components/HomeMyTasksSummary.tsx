@@ -1,5 +1,6 @@
 "use client";
 
+import { difficultyTone, gateStyles } from "../lib/tasks/raid-display";
 import HomeTaskPreview from "./HomeTaskPreview";
 import HomeTaskMetrics from "./HomeTaskMetrics";
 
@@ -11,7 +12,7 @@ import type { CharacterSummary } from "./AddAccount";
 import type { CharacterTaskPrefs } from "../lib/tasks/raid-prefs";
 import { readPrefs } from "../lib/tasks/raid-prefs";
 import {
-    computeRaidSummaryForRoster,
+    computeRaidSummaryForRoster, migrateLegacyPrefs,
     getRaidBaseLevel,
 } from "../lib/tasks/raid-utils";
 
@@ -32,34 +33,8 @@ const GOLD_KEY = "raidTaskGoldByChar";
 const ACCOUNTS_KEY = "raidTaskAccounts";
 const ACTIVE_ACCOUNT_KEY = "raidTaskActiveAccount";
 
-const DIFF_STYLES = {
-    하드: {
-        check: "bg-[#FF5252] text-white border-[#FF5252]",
-        idle: "bg-[#FF5252]/8 text-[#FFB3B3]/80 border-[#FF5252]/40",
-        hover: "hover:bg-[#FF5252] hover:text-white",
-    },
-    노말: {
-        check: "bg-[#5B69FF] text-white border-[#5B69FF]",
-        idle: "bg-[#5B69FF]/8 text-[#C0C6FF]/85 border-[#5B69FF]/40",
-        hover: "hover:bg-[#5B69FF] hover:text-white",
-    },
-    나메: {
-        check: "bg-[#6D28D9] text-white border-[#6D28D9]",
-        idle: "bg-[#6D28D9]/8 text-[#D6BCFA]/85 border-[#6D28D9]/75",
-        hover: "hover:bg-[#6D28D9] hover:text-white",
-    },
-    싱글: {
-        check: "bg-[#F1F5F9] text-[#111217] border-[#F1F5F9]",
-        idle: "bg-[var(--overlay-ink)]/5 text-white/70 border-[var(--overlay-ink)]/20",
-        hover: "hover:bg-[#F1F5F9] hover:text-[#111217]",
-    },
-} as const;
-
-type RaidDifficulty = keyof typeof DIFF_STYLES;
-
 function getDifficultyChipClass(difficulty?: string) {
-    const style = DIFF_STYLES[difficulty as RaidDifficulty];
-    return style?.idle ?? "bg-black/40 text-gray-300 border-[var(--overlay-ink)]/5";
+    return difficulty ? gateStyles[difficultyTone(difficulty)].idle : "bg-black/40 text-gray-300 border-[var(--overlay-ink)]/5";
 }
 
 type RemainingRaidRow = {
@@ -81,6 +56,7 @@ type Ctx = {
     totalRemainingTasks: number;
     totalRemainingGold: number;
     totalRemainingBoundGold: number;
+    pendingBoundGold?: boolean;
     totalGold: number;
     progress: number;
     remainingRaids: RemainingRaidRow[];
@@ -231,8 +207,10 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
 
     const fullRoster = activeAccount?.summary?.roster ?? [];
     const visibleRoster = fullRoster.filter((c) => visibleByChar[c.name] ?? true);
-    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold } =
-        computeRaidSummaryForRoster(visibleRoster, prefsByChar, goldDesignatedByChar, fullRoster);
+    const currentPrefs = useMemo(() => Object.fromEntries(Object.entries(prefsByChar)
+        .map(([name, prefs]) => [name, migrateLegacyPrefs(prefs)])), [prefsByChar]);
+    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold, pendingBoundGold } =
+        computeRaidSummaryForRoster(visibleRoster, currentPrefs, goldDesignatedByChar, fullRoster);
     const combinedGold = totalGold + totalBoundGold;
     const remainingGold = totalRemainingGold + totalRemainingBoundGold;
     const progress = combinedGold > 0 ? Math.round(((combinedGold - remainingGold) / combinedGold) * 100) : 0;
@@ -240,7 +218,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
     const remainingRaids = useMemo(() => {
         const map = new Map<string, RemainingRaidRow>();
         for (const c of visibleRoster) {
-            const prefs = prefsByChar[c.name];
+            const prefs = currentPrefs[c.name];
             const raids = (prefs as any)?.raids ?? {};
             for (const [raidName, p] of Object.entries(raids)) {
                 const pref: any = p;
@@ -272,9 +250,9 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
             return b.chars.length - a.chars.length || a.raidName.localeCompare(b.raidName, "ko");
         });
         return rows;
-    }, [visibleRoster, prefsByChar]);
+    }, [visibleRoster, currentPrefs]);
 
-    const ctx: Ctx = { loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, progress, remainingRaids };
+    const ctx: Ctx = { pendingBoundGold, loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, progress, remainingRaids };
     return <HomeMyTasksCtx.Provider value={ctx}>{children}</HomeMyTasksCtx.Provider>;
 }
 
@@ -288,7 +266,7 @@ export function HomeMyTasksGuard({ children }: { children: React.ReactNode }) {
 
 /* ───────── [Header] 요약 정보 ───────── */
 export function HomeMyTasksHeader() {
-    const { loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingGold, totalRemainingBoundGold, totalRemainingTasks, progress } = useHomeMyTasks();
+    const { pendingBoundGold, loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingGold, totalRemainingBoundGold, totalRemainingTasks, progress } = useHomeMyTasks();
     const [accountOpen, setAccountOpen] = useState(false);
     const popRef = useRef<HTMLDivElement | null>(null);
 
@@ -348,7 +326,7 @@ export function HomeMyTasksHeader() {
                 )}
             </section>
 
-            <HomeTaskMetrics progress={progress} remainingGold={totalRemainingGold} remainingBoundGold={totalRemainingBoundGold} remainingTasks={totalRemainingTasks} />
+            <HomeTaskMetrics pendingBoundGold={pendingBoundGold} progress={progress} remainingGold={totalRemainingGold} remainingBoundGold={totalRemainingBoundGold} remainingTasks={totalRemainingTasks} />
         </div>
     );
 }

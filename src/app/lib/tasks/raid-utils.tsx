@@ -1,7 +1,7 @@
     // app/lib/tasks/raid-utils.ts
     import { raidInformation, type DifficultyKey } from "@/server/data/raids";
     import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-    import { getSelectedRaidGates, getSelectionLevel, bestAvailableDifficulty } from "@/app/lib/tasks/raid-gates";
+    import { getSelectedRaidGates, getSelectionLevel, type RaidSortMode, compareRaidRewards, bestAvailableDifficulty } from "@/app/lib/tasks/raid-gates";
     import type { RosterCharacter } from "@/app/components/AddAccount";
     import { resolveGoldDesignations, rosterItemLevel, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidGoldEligible, MAX_GOLD_CHARACTERS, raidRewardPolicy } from "./raid-reward-policy";
 
@@ -25,7 +25,7 @@
     /**
      * ✅ 표/카드 공통으로 “레이드 컬럼 정렬”에 쓰기 좋은 키
      * - roster 내에서 해당 raidId가 enabled인 캐릭들의 선택 난이도(level) 중 최대값을 사용
-     * - 동률이면 gold(난이도 gold)로 다시 비교 (세르카 하드 1730/44000 vs 종막 하드 1730/52000 같은 케이스 안정화)
+     * - 동률이면 난이도별 골드로 다시 비교
      * - 아무도 enabled 아니면 base(level)로 fallback
      */
     export type RaidColumnSortKey = {
@@ -222,7 +222,8 @@
         totalRemainingGold: number;
         totalGold: number;
         totalRemainingBoundGold: number; // 🔥 추가
-        totalBoundGold: number;          // 🔥 추가
+        totalBoundGold: number;
+        pendingBoundGold?: boolean;
     };
 
     /**
@@ -245,6 +246,7 @@
         let goldTotal = 0;
         let boundGoldRemain = 0;
         let boundGoldTotal = 0;
+        let pendingBoundGold = false;
         const designatedNames = resolveGoldDesignations(fullRoster, goldDesignatedByChar);
 
         for (const char of roster) {
@@ -270,6 +272,7 @@
                 const gates = p.gates ?? [];
                 if (selectedGoldRaids.has(raidName)) {
                     for (const gate of gatesDef) {
+                        if (goldMode === "character-bound" && gate.characterBoundGold === undefined) pendingBoundGold = true;
                         const income = getNetGateGold(raidName, gate, goldMode, !!p.isBonus);
                         goldTotal += income.gold;
                         boundGoldTotal += income.boundGold;
@@ -304,7 +307,7 @@
             totalRemainingGold: goldRemain,
             totalGold: goldTotal,
             totalRemainingBoundGold: boundGoldRemain,
-            totalBoundGold: boundGoldTotal,
+            totalBoundGold: boundGoldTotal, pendingBoundGold,
         };
     }
 
@@ -312,61 +315,30 @@
     export function autoSelectGoldRaids(
         ilvl: number,
         prev?: CharacterTaskPrefs,
-        sortType: "latest" | "gold" = "latest",
+        sortType: RaidSortMode = "trade",
         combatPower?: string,
+        boundOnly = false,
     ): CharacterTaskPrefs {
-        const raidEntries = Object.entries(raidInformation);
-        const updatedRaids: CharacterTaskPrefs["raids"] = { ...(prev?.raids ?? {}) };
-        const candidates: {
-            raidName: string;
-            difficulty: DifficultyKey;
-            started: boolean;
-            levelReq: number;
-            gold: number;
-        }[] = [];
-
-        for (const [raidName, info] of raidEntries) {
-            if (!isRaidGoldEligible(raidName)) continue;
-
-            const current = updatedRaids[raidName];
-            const started = !!current?.enabled && !!current.gates?.length;
-            const pickedDiff = started ? current.difficulty : bestAvailableDifficulty(raidName, ilvl, combatPower);
-            if (!pickedDiff) continue;
-            const diffInfo = info.difficulty[pickedDiff];
-            if (!diffInfo && !started) continue;
-            const levelReq = diffInfo?.level ?? 0;
-        // 💰 일반 골드와 귀속 골드를 합산하여 비교 기준 생성
-            const totalGold = getSelectedRaidGates(raidName, started ? current : { difficulty: pickedDiff }).reduce((sum, g) => sum + (g.gold || 0) + (g.boundGold || 0), 0);
-
-            candidates.push({
-                raidName,
-                difficulty: pickedDiff,
-                started,
-                levelReq,
-                gold: totalGold
-            });
+        if (!Number(String(combatPower ?? "").replace(/,/g, ""))) combatPower = prev?.manualCombatPower;
+        // 누락된 전투력으로 자동 세팅을 실행해도 체크와 표시 설정을 유지한다.
+        if (!Object.keys(raidInformation).some(name => isRaidGoldEligible(name) && bestAvailableDifficulty(name, ilvl, combatPower))) {
+            return prev ?? { raids: {} };
         }
-
-        const selected = candidates.sort((a, b) => {
-            if (a.started !== b.started) return a.started ? -1 : 1;
-            const infoA = raidInformation[a.raidName];
-            const infoB = raidInformation[b.raidName];
-
-            const dateA = infoA?.releaseDate || "2000-01-01";
-            const dateB = infoB?.releaseDate || "2000-01-01";
-
-            if (sortType === "gold") {
-                // 골드 최우선
-                if (b.gold !== a.gold) return b.gold - a.gold;
-                if (dateA !== dateB) return dateB.localeCompare(dateA);
-                return b.levelReq - a.levelReq;
-            } else {
-                // 최신(출시일) 최우선 (기존 로직)
-                if (dateA !== dateB) return dateB.localeCompare(dateA);
-                if (b.gold !== a.gold) return b.gold - a.gold;
-                return b.levelReq - a.levelReq;
-            }
-        }).slice(0, raidRewardPolicy.maxGoldRaids);
+        const updatedRaids = { ...prev?.raids };
+        const selected = Object.keys(raidInformation).flatMap(raidName => {
+            if (!isRaidGoldEligible(raidName)) return [];
+            const current = updatedRaids[raidName];
+            const started = !!current?.gates?.length;
+            const difficulty = started ? current.difficulty : bestAvailableDifficulty(raidName, ilvl, combatPower, boundOnly, sortType);
+            if (!difficulty) return [];
+            const gates = getSelectedRaidGates(raidName, started ? current : { difficulty });
+            const gold = gates.reduce((sum, g) => sum + g.gold, 0);
+            const totalGold = gates.reduce((sum, g) => sum + g.gold + g.boundGold, 0);
+            if (!totalGold) return [];
+            return [{ raidName, difficulty, started: started && current.enabled, gold, totalGold }];
+        }).sort((a, b) => Number(b.started) - Number(a.started) || compareRaidRewards(a, b, sortType, boundOnly))
+            .slice(0, raidRewardPolicy.maxGoldRaids);
+        if (!selected.length) return prev ?? { raids: {} };
 
         // Only the recommendations are visible after auto setup. Keep all saved checks.
         const order = selected.map(({ raidName }) => raidName);
@@ -378,7 +350,7 @@
 
         for (const { raidName, difficulty } of selected) {
             const saved = updatedRaids[raidName];
-            const keepDifficulty = saved?.gates?.length || saved?.difficulty === difficulty;
+            const keepDifficulty = !!saved?.gates?.length;
             updatedRaids[raidName] = {
                 ...(saved ?? { gates: [] }),
                 enabled: true,
@@ -401,7 +373,7 @@
         roster: RosterCharacter[],
         prevPrefsByChar: Record<string, CharacterTaskPrefs>,
         charCount: number = 6,
-        sortType: "latest" | "gold" = "latest"
+        sortType: RaidSortMode = "trade"
     ): AutoSetupResult {
         if (!roster.length) {
             return {
@@ -435,7 +407,7 @@
         for (const c of targetCharacters) {
             const ilvlNum = rosterItemLevel(c);
             const prevPrefs = nextPrefsByChar[c.name] ?? { raids: {} };
-            nextPrefsByChar[c.name] = autoSelectGoldRaids(ilvlNum, prevPrefs, sortType, c.combatPower);
+            nextPrefsByChar[c.name] = autoSelectGoldRaids(ilvlNum, prevPrefs, sortType, c.combatPower, !goldTargetNames.has(c.name));
         }
 
         return {
@@ -453,6 +425,14 @@
         if (!prefs || !prefs.raids) return prefs;
 
         const nextRaids = { ...prefs.raids };
+        const old = nextRaids["베히모스"];
+        if (old && !old.singleGate) {
+            nextRaids["베히모스"] = {
+                ...old, singleGate: true, legacyGates: old.gates,
+                gates: old.gates?.includes(2) ? [1] : [],
+                gateDifficulties: old.gateDifficulties?.[2] ? { 1: old.gateDifficulties[2] } : {},
+            };
+        }
         const nextOrder = prefs.order && [...new Set(
             prefs.order.filter((raidName) => !!nextRaids[raidName])
         )];

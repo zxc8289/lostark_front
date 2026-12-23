@@ -316,7 +316,9 @@ export default function CraftCalculatorPage() {
                         <NumberInput label="생명의 결정 단가" suffix="G" value={prices["생명의 결정"] ?? ""}
                             onChange={value => setPrices(old => ({...old, "생명의 결정": value}))}/>
                         {CRAFT_OUTPUTS.map(name => <details key={name} open={name === CRAFT_OUTPUTS[0]}>
-                            <summary className="cursor-pointer text-sm font-medium">{name}</summary>
+                            <summary className="cursor-pointer text-sm font-medium">{name}
+                                {!formula[name + "output"] && <small className="ml-2 text-gray-400">제작식 확인 중 · 직접 입력</small>}
+                            </summary>
                             <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
                                 {[["output","제작 수량","개"],["cost","생명의 결정","개"],["fee","기본 제작비","G"],["activity","활동력","점"],["extra","추가 재료비","G"]].map(([key,label,suffix]) =>
                                     <NumberInput key={key} label={label} suffix={suffix} value={formula[name + key] ?? ""}

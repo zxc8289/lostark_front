@@ -1,11 +1,12 @@
 type Props = {
+    pendingBoundGold?: boolean;
     progress: number;
     remainingGold: number;
     remainingBoundGold: number;
     remainingTasks: number;
 };
 
-export default function HomeTaskMetrics({ progress, remainingGold, remainingBoundGold, remainingTasks }: Props) {
+export default function HomeTaskMetrics({ pendingBoundGold, progress, remainingGold, remainingBoundGold, remainingTasks }: Props) {
     return <div className="space-y-4">
         <div className="space-y-4 px-1">
             <div className="flex items-end justify-between gap-3">
@@ -25,7 +26,7 @@ export default function HomeTaskMetrics({ progress, remainingGold, remainingBoun
                 { label: "귀속", value: remainingBoundGold, unit: "G" },
                 { label: "남은 숙제", value: remainingTasks, unit: "개" },
             ].map(({ label, value, unit }) => <div key={label} className="flex min-w-0 items-center justify-between gap-1 rounded-xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] px-2 py-4">
-                <dt className="shrink-0 whitespace-nowrap text-[10px] font-bold text-gray-500 sm:text-[11px]">{label}</dt>
+                <dt className="shrink-0 whitespace-nowrap text-[10px] font-bold text-gray-500 sm:text-[11px]">{label}{pendingBoundGold && label === "귀속" && <small className="block">일부 확인 중</small>}</dt>
                 <dd className="min-w-0 break-all text-right text-xs font-bold tabular-nums text-gray-100 sm:text-sm">
                     {value.toLocaleString("ko-KR")} <span className="inline-block text-[10px] font-medium text-gray-500">{unit}</span>
                 </dd>

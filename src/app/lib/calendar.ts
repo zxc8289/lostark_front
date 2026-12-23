@@ -5,6 +5,8 @@ export type CalendarSchedule = {
     islands: IslandItem[];
     hasFieldBoss: boolean;
     hasChaosGate: boolean;
+    adventureIslandTimes?: string[];
+    dynamicPortalTimes?: string[];
     worldBossTimes?: string[];
     worldBossImage?: string;
     bossTimes: string[];
@@ -34,6 +36,21 @@ export const DYNAMIC_ISLANDS = [
 const dynamicNames = new Set([...DYNAMIC_ISLANDS, "볼라르", "블루홀"].map(s => s.replace(/\s/g, "")));
 
 export const PART_TWO_DATE = "2026-12-23";
+export const ADVENTURE_ISLANDS = ["니헬타로프의 그늘", "아누스의 보물섬", "트라이얼 아일랜드", "트위스터 섬"];
+
+export function regularAdventureIslandTimes(date: string) {
+    if (date < PART_TWO_DATE) return [];
+    // 06:30부터 다음 날 05:30까지. 06:00은 초기화 시간.
+    return Array.from({ length: 47 }, (_, i) => {
+        const slot = 13 + i;
+        return String(Math.floor(slot / 2) % 24).padStart(2, "0") + (slot % 2 ? ":30" : ":00");
+    });
+}
+
+export function regularDynamicPortalTimes(date: string) {
+    return date < PART_TWO_DATE ? [] : ["06:00", ...regularAdventureIslandTimes(date)];
+}
+
 export function regularWorldBossTimes(date: string) {
     if (date < PART_TWO_DATE || ![0, 2, 5].includes(new Date(date + "T00:00:00Z").getUTCDay())) return [];
     return Array.from({length: 16}, (_, i) => String((11 + i) % 24).padStart(2,"0") + ":00");

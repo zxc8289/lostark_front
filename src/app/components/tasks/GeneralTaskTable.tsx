@@ -125,7 +125,10 @@ function SortableCharacterRow({
             </td>
 
             {visibleTaskColumns.map((taskName) => {
-                if (taskName.startsWith("__empty_")) return <td key={taskName} className={TASK_COL_CLASS} />;
+                if (taskName === "황금 나침반" && (char.itemLevelNum || Number(char.itemLevel?.replace(/,/g, "")) || 0) < 1700) {
+                            return <td key={taskName} className={TASK_COL_CLASS} title="캐릭터 미션은 1700부터 시작합니다">–</td>;
+                        }
+                        if (taskName.startsWith("__empty_")) return <td key={taskName} className={TASK_COL_CLASS} />;
 
                 const status = getTaskDisplayStatus(taskName, tasks?.[taskName]);
                 const hasRestGauge = status.hasRestGauge;

@@ -4,6 +4,7 @@
 :root {
   --background: #0F1114;
   --foreground: #ededed;
+  --raid-master-text: #ffd878;
   --font-pretendard: "Pretendard", sans-serif;
 }
 
@@ -11,6 +12,7 @@
   color-scheme: light;
   --background: #f5f7fb;
   --foreground: #242424;
+  --raid-master-text: #855000;
   --overlay-ink: #243044;
   --ad-placeholder: #e5ebf3;
   --color-gray-100: #0f172a;
@@ -360,6 +362,8 @@
 :root[data-theme="light"] .task-card-gate[aria-pressed="false"]:hover { background-color: #e9edff; }
 :root[data-theme="light"] .task-card-gate[aria-pressed="false"][data-difficulty="하드"]:hover { background-color: #ffe9ec; }
 :root[data-theme="light"] .task-card-gate[aria-pressed="false"][data-difficulty="나메"]:hover { background-color: #eee5fb; }
+:root[data-theme="light"] .task-card-gate[aria-pressed="false"][data-difficulty$="마스터"] { border-color: #c58917; color: var(--raid-master-text); }
+:root[data-theme="light"] .task-card-gate[aria-pressed="false"][data-difficulty$="마스터"]:hover { background-color: #fff0cb; }
 :root[data-theme="light"] .task-card-gold { color: #854d0e; font-weight: 600; }
 
 /* Support statuses use muted fills on light cards instead of dark tinted overlays. */

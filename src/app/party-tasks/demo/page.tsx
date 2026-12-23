@@ -1,5 +1,8 @@
     // src/app/party-tasks/demo/page.tsx
     "use client";
+import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
+
+import RaidPriority from "@/app/components/tasks/RaidPriority";
 
 import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
@@ -796,7 +799,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
             }));
         };
 
-        const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, charCount: number) => {
+        const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, charCount: number, sort: RaidSortMode) => {
             if (!partyTasks) return;
             setPartyTasks(prev => prev!.map((m) => {
                 if (m.userId !== memberUserId) return m;
@@ -804,7 +807,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                 if (isMe && currentAccount?.summary?.roster) roster = currentAccount.summary.roster;
                 if (!roster.length) return m;
 
-                const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, m.prefsByChar ?? {}, charCount);
+                const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, m.prefsByChar ?? {}, charCount, sort);
 
                 const nextVisibleMerged: Record<string, boolean> = { ...(m.visibleByChar ?? {}) };
                 const nextGoldMerged: Record<string, boolean> = { ...(m.goldDesignatedByChar ?? {}) };
@@ -1117,7 +1120,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                                                 onReorderTable={handleMemberTableReorder}
                                                 onlyRemain={onlyRemain}
                                                 isCardView={isCardView}
-                                                onAutoSetup={(isMe: boolean, count: number) => handleMemberAutoSetup(m.userId, isMe, count)}
+                                                onAutoSetup={(isMe: boolean, count: number, sort: RaidSortMode) => handleMemberAutoSetup(m.userId, isMe, count, sort)}
                                                 onGateAllClear={() => handleMemberGateAllClear(m.userId)}
                                                 onOpenCharSetting={() => openMemberCharSetting(m)}
                                                 onRefreshAccount={myUserId === m.userId ? handleMyRefreshAccount : () => handleMemberRefreshAccount(m.userId)}
@@ -1531,7 +1534,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
             <div className="grid grid-cols-1 gap-4 sm:gap-1 rounded-none sm:rounded-lg border-x-0 sm:border border-y sm:border-y border-[var(--overlay-ink)]/10 px-3 sm:px-4 py-3 sm:py-4 relative">
                 <PartyMemberSummaryBar member={member} summary={memberSummary}>
                     <PartyMemberActions
-                        onAutoSetup={withEditAuth((count: number) => onAutoSetup(isMe, count))}
+                        onAutoSetup={withEditAuth((count: number, sort: RaidSortMode) => onAutoSetup(isMe, count, sort))}
                         onGateAllClear={withEditAuth(onGateAllClear)}
                         onOpenCharSetting={withEditAuth(onOpenCharSetting)}
                         onRefreshAccount={withEditAuth(async () => { await onRefreshAccount(); })}
@@ -1762,7 +1765,10 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
         const [autoSetupConfirmOpen, setAutoSetupConfirmOpen] = useState(false);
         const [showAllViewWarning, setShowAllViewWarning] = useState(false);
 
-        const [autoSetupCharCount, setAutoSetupCharCount] = useState<number>(() => {
+        const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
+        try { return readRaidSortMode(localStorage.getItem("raidTaskAutoSetupSortType")); } catch { return "trade"; }
+    });
+    const [autoSetupCharCount, setAutoSetupCharCount] = useState<number>(() => {
             if (typeof window === "undefined") return 6;
             try { return localStorage.getItem("raidTaskAutoSetupCount") ? Number(localStorage.getItem("raidTaskAutoSetupCount")) : 6; } catch { return 6; }
         });
@@ -1836,6 +1842,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                                                 <span className="text-[11px] text-gray-400">적용할 캐릭터 수</span>
                                                 <input type="number" min={1} max={24} value={autoSetupCharCount} onChange={(e) => setAutoSetupCharCount(Number(e.target.value))} className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md text-xs text-center text-white" />
                                             </div>
+                                            <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
                                             <button onClick={(e) => { e.stopPropagation(); setAutoSetupConfirmOpen(true); setShowAutoSetupSettings(false); setIsMenuOpen(false); }} className="w-full py-2 bg-[#5B69FF] text-white text-[11px] font-bold rounded-lg">적용하기</button>
                                         </div>
                                     )}
@@ -1870,7 +1877,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                             <p className="text-sm text-gray-400 mb-6">모두 초기화되고 새로 덮어씌워집니다.</p>
                             <div className="flex gap-3">
                                 <button onClick={() => setAutoSetupConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--overlay-ink)]/5 text-gray-300">취소</button>
-                                <button onClick={() => { onAutoSetup(autoSetupCharCount); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] text-white">적용하기</button>
+                                <button onClick={() => { onAutoSetup(autoSetupCharCount, autoSetupSortType); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] text-white">적용하기</button>
                             </div>
                         </div>
                     </div>

@@ -104,7 +104,6 @@ export default function CharacterInfoCell({
                                     }`}
                                 >
                                     {combatPower}
-                            {char.rewardCombatPower && <small className="ml-1 text-gray-400">보상 {char.rewardCombatPower}</small>}
                                 </span>
                             </div>
                         ) : (

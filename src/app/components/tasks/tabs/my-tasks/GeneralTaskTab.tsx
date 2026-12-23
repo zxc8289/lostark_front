@@ -1,5 +1,7 @@
 "use client";
 
+import RaidPriority from "@/app/components/tasks/RaidPriority";
+
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
@@ -420,33 +422,7 @@ export default function GeneralTaskTab() {
                                         레이드 우선순위
                                     </span>
 
-                                    <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--surface-0f1115)] rounded-lg border border-[var(--overlay-ink)]/5">
-                                        <button
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setAutoSetupSortType("latest");
-                                            }}
-                                            className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "latest"
-                                                ? "bg-[#5B69FF] text-white"
-                                                : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"
-                                                }`}
-                                        >
-                                            최신순
-                                        </button>
-
-                                        <button
-                                            onClick={(e) => {
-                                                e.stopPropagation();
-                                                setAutoSetupSortType("gold");
-                                            }}
-                                            className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "gold"
-                                                ? "bg-[#5B69FF] text-white"
-                                                : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"
-                                                }`}
-                                        >
-                                            골드순
-                                        </button>
-                                    </div>
+                                    <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
                                 </div>
 
                                 <button

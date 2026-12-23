@@ -1,7 +1,7 @@
 // components/tasks/TaskTable.tsx
 "use client";
 
-import { difficultyTone } from "@/app/lib/tasks/raid-display";
+import { difficultyTone, gateStyles } from "@/app/lib/tasks/raid-display";
 import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useMemo, useState, useEffect, useRef } from "react";
@@ -64,29 +64,6 @@ type Props = {
 
 const GATE_BTN_BASE =
     "w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold border transition-all duration-150";
-
-const DIFF_STYLES = {
-    하드: {
-        check: "bg-[#FF5252] text-white border-[#FF5252]",
-        idle: "bg-[#FF5252]/8 text-[#FFB3B3]/80 border-[#FF5252]/40",
-        hover: "hover:bg-[#FF5252] hover:text-white",
-    },
-    노말: {
-        check: "bg-[#5B69FF] text-white border-[#5B69FF]",
-        idle: "bg-[#5B69FF]/8 text-[#C0C6FF]/85 border-[#5B69FF]/40",
-        hover: "hover:bg-[#5B69FF] hover:text-white",
-    },
-    나메: {
-        check: "bg-[#6D28D9] text-white border-[#6D28D9]",
-        idle: "bg-[#6D28D9]/8 text-[#D6BCFA]/85 border-[#6D28D9]/75",
-        hover: "hover:bg-[#6D28D9] hover:text-white",
-    },
-    싱글: {
-        check: "bg-[#F1F5F9] text-[#111217] border-[#F1F5F9]",
-        idle: "bg-[var(--overlay-ink)]/5 text-white/70 border-[var(--overlay-ink)]/20",
-        hover: "hover:bg-[#F1F5F9] hover:text-[#111217]",
-    },
-} as const;
 
 const DESKTOP_MAX_VISIBLE = 7;
 const CHAR_COL_WIDTH = "w-[140px] sm:w-[210px] min-w-[120px] sm:min-w-[180px]";
@@ -256,7 +233,7 @@ function SortableCharacterRow({
                                         {allGates.map((g: number) => {
                                             const isChecked = checkedSet.has(g);
                                             const gateDifficulty = getGateDifficulty(p, g);
-                                            const diffStyle = DIFF_STYLES[difficultyTone(gateDifficulty)] ?? DIFF_STYLES["노말"];
+                                            const diffStyle = gateStyles[difficultyTone(gateDifficulty)];
                                             return (
                                                 <button
                                                     key={g} type="button" title={`${g}관문 ${gateDifficulty}`} aria-pressed={isChecked}

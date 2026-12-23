@@ -4,6 +4,7 @@ import type { GateDifficulties } from "./raid-gates";
 
 export type CharacterTaskPrefs = {
     memo?: string;
+    manualCombatPower?: string;
     raids: Record<
         string, // raidName
         {
@@ -11,6 +12,9 @@ export type CharacterTaskPrefs = {
             difficulty: DifficultyKey;
             gateDifficulties?: GateDifficulties;
             gates: number[];
+            manualBoundGold?: Record<string, number>;
+            singleGate?: boolean;
+            legacyGates?: number[];
             isBonus?: boolean;
             isGold?: boolean;
 

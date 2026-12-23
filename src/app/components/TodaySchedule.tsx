@@ -1,9 +1,9 @@
 "use client";
 
-import { useEffect, useState } from "react";
-import { Map, Skull, Swords } from "lucide-react";
-import { DYNAMIC_ISLANDS, regularWorldBossTimes, calendarContentRules, fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
-import IslandScheduleDetails from "./IslandScheduleDetails";
+import { useEffect, useRef, useState } from "react";
+import { CalendarDays, ChevronDown, Compass, Waves, Swords } from "lucide-react";
+import { ADVENTURE_ISLANDS, DYNAMIC_ISLANDS, PART_TWO_DATE, regularAdventureIslandTimes, regularDynamicPortalTimes, regularWorldBossTimes, fetchCalendarDate, getGameDateString, gameTimeMinutes, type CalendarSchedule } from "../lib/calendar";
+
 
 export default function TodaySchedule() {
     const [weekDays, setWeekDays] = useState<{ day: string; dateStr: string; displayDate: string }[]>([]);
@@ -17,9 +17,8 @@ export default function TodaySchedule() {
     const error = errorDate === selectedDate && !!selectedDate;
     const pending = !error && (loading || schedule?.targetDate !== selectedDate);
     const current = !pending && !error && schedule?.targetDate === selectedDate ? schedule : null;
-    const islands = current?.islands ?? [];
-    const status = current ?? { hasFieldBoss: false, hasChaosGate: false, bossTimes: [], gateTimes: [], bossImage: null, gateImage: null };
     const gameToday = getGameDateString(nowTime);
+    const previousToday = useRef(gameToday);
 
     const isToday = (targetDateStr: string) => {
         return targetDateStr === getGameDateString(nowTime);
@@ -31,14 +30,16 @@ export default function TodaySchedule() {
 
     useEffect(() => {
         const days = ["일", "월", "화", "수", "목", "금", "토"];
-        const weekData = [];
+        const weekData: typeof weekDays = [];
         for (let i = -3; i <= 3; i++) {
             const date = new Date(`${gameToday}T12:00:00Z`);
             date.setUTCDate(date.getUTCDate() + i);
             weekData.push({ day: days[date.getUTCDay()], dateStr: date.toISOString().slice(0, 10), displayDate: String(date.getUTCDate()) });
         }
         setWeekDays(weekData);
-        setSelectedDate(current => current || gameToday);
+        const previous = previousToday.current;
+        previousToday.current = gameToday;
+        setSelectedDate(current => current === previous || !weekData.some(day => day.dateStr === current) ? gameToday : current);
     }, [gameToday]);
 
     useEffect(() => {
@@ -103,167 +104,90 @@ export default function TodaySchedule() {
         return nextTime;
     };
 
-    const nextBossTime = getNextTime(status.bossTimes);
     const world = current?.worldBossTimes ?? regularWorldBossTimes(selectedDate);
-    const nextWorldTime = getNextTime(world);
-    const bossTimeLeft = getTimeLeftStr(nextBossTime);
-    const worldTimeLeft = getTimeLeftStr(nextWorldTime);
+    const cards = [
+        {
+            title: "월드 보스", icon: Swords, times: world, color: "#F39A86", tint: "#D95846",
+            subtitle: "화·금·일 11:00 ~ 다음 날 02:00", detail: "매시 정각 · 계정당 주 1회 입장",
+            hint: "등장", names: [],
+        },
+        {
+            title: "모험 섬", icon: Compass, times: current?.adventureIslandTimes ?? regularAdventureIslandTimes(selectedDate),
+            color: "#73DCC3", tint: "#14B897", subtitle: "매일 06:30 ~ 다음 날 05:30",
+            detail: "30분 간격 · 계정당 하루 1회 보상. 오늘의 섬은 게임에서 확인하세요.",
+            hint: "입장", names: ADVENTURE_ISLANDS,
+        },
+        {
+            title: "다이나믹 섬", icon: Waves, times: current?.dynamicPortalTimes ?? regularDynamicPortalTimes(selectedDate),
+            color: "#A7B4FF", tint: "#6275FF", subtitle: "상시 입장 · 매시 정각과 30분",
+            detail: "16개 섬의 협동 퀘스트 포털이 열리는 시간입니다.",
+            hint: "포털", names: DYNAMIC_ISLANDS,
+        },
+    ];
 
     return (
-        <div className="w-full h-full flex flex-col gap-6 p-1">
-            <div className="flex flex-col xl:flex-row xl:items-center justify-between gap-5 border-b border-[var(--overlay-ink)]/5 pb-5">
-                <div className="flex justify-between gap-2 sm:gap-3 md:gap-5 px-1 w-full xl:w-auto">
-                    {weekDays.map((item, idx) => {
-                        const isActive = item.dateStr === selectedDate;
-                        return (
-                            <button
-                                key={idx}
-                                onClick={() => {
-                                    if (item.dateStr === selectedDate) setRetry(value => value + 1);
-                                    else setSelectedDate(item.dateStr);
-                                }}
-                                aria-pressed={isActive}
-                                className="flex flex-col items-center gap-1 md:gap-1.5 cursor-pointer group w-9 md:w-9 outline-none"
-                            >
-                                <span className={`text-[13px] md:text-[14px] font-medium transition-colors ${isActive ? "text-blue-400 " : "text-gray-300 group-hover:text-white"}`}>
-                                    {item.day}
-                                </span>
-
-                                <div className={`w-9.5 h-9.5 md:w-10 md:h-10 flex items-center justify-center rounded-lg text-sm md:text-base font-bold transition-all
-                                    ${isActive
-                                        ? "bg-[#5B69FF] text-white  scale-100"
-                                        : "text-gray-500 bg-[var(--surface-15171c)] border border-[var(--overlay-ink)]/10 hover:border-[var(--overlay-ink)]/30 hover:bg-[var(--surface-252830)]"
-                                    }`}>
-                                    {item.displayDate}
-                                </div>
-                            </button>
-                        );
+        <div className="flex w-full flex-col gap-4">
+            <div className="flex flex-col justify-between gap-4 border-b border-[var(--overlay-ink)]/5 pb-4 md:flex-row md:items-center">
+                <div className="flex items-center gap-2.5">
+                    <CalendarDays size={19} className="text-[#8994ff]" />
+                    <h2 className="text-base font-bold text-white">게임 일정</h2>
+                    <span className="text-xs text-gray-400">{selectedDate.slice(5).replace("-", ".")} · KST</span>
+                    {selectedDate !== gameToday && <button type="button" onClick={() => setSelectedDate(gameToday)}
+                        className="rounded-md bg-[#5B69FF]/15 px-2 py-1 text-xs font-bold text-[#99A5FF]">오늘</button>}
+                </div>
+                <div className="grid grid-cols-7 gap-1.5 sm:gap-3 md:w-[390px]">
+                    {weekDays.map(day => {
+                        const active = selectedDate === day.dateStr;
+                        return <button type="button" key={day.dateStr} aria-pressed={active} aria-label={day.dateStr + " " + day.day + "요일"}
+                            onClick={() => setSelectedDate(day.dateStr)}
+                            className="flex min-w-0 flex-col items-center gap-1">
+                            <span className={`text-xs font-medium ${active ? "text-[#99A5FF]" : "text-gray-400"}`}>{day.day}</span>
+                            <span className={`grid h-9 w-full place-items-center rounded-lg border text-sm font-bold transition-colors ${active
+                                ? "border-[#6674ff] bg-[#5B69FF] text-white"
+                                : "border-[var(--overlay-ink)]/10 bg-[var(--surface-15171c)] text-gray-300 hover:border-[#7680f2]"}`}>{day.displayDate}</span>
+                        </button>;
                     })}
                 </div>
-                <div className="flex items-center gap-6 bg-[var(--surface-1a1d24)] px-6 py-3 rounded-xl border border-[var(--overlay-ink)]/5 min-w-[320px] justify-between">
-                    {/* 필드보스 */}
-                    <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2">
-                            {status.bossImage ? (
-                                <img src={status.bossImage} alt="보스" className="w-5 h-5 rounded-full object-cover border border-[var(--overlay-ink)]/10" />
-                            ) : (
-                                <Skull size={15} className={status.hasFieldBoss ? "text-gray-300" : "text-gray-600"} />
-                            )}
-                            <span className="text-sm font-bold text-gray-400">{calendarContentRules.bossLabel}</span>
-                        </div>
-                        <div className="flex items-center gap-2">
-                            <span className={`text-sm sm:text-base font-bold ${status.hasFieldBoss ? "text-white" : "text-white"}`}>
-                                {pending ? "불러오는 중" : error ? "확인 불가" : status.hasFieldBoss ? getDisplayTime(status.bossTimes, nextBossTime) : "일정 없음"}
-                            </span>
-                            {(status.hasFieldBoss && bossTimeLeft) && (
-                                <span className="text-[10px] sm:text-[11px] text-gray-500 font-medium">({bossTimeLeft})</span>
-                            )}
-                        </div>
-                    </div>
-
-                    <>
-                    <div className="w-px h-8 bg-[var(--overlay-ink)]/10" />
-                    <div className="flex flex-col gap-1 items-end" title="화·금·일 11시부터 다음 날 02시까지 매시 정각 · 계정 주 1회 입장">
-                        <span className="flex items-center gap-2 text-sm font-bold text-gray-400">월드 보스 <Swords size={15}/></span>
-                        <span className="text-sm font-bold text-white">
-                            {world.length > 0 && !current?.worldBossTimes && <small className="text-gray-400">정규 일정 </small>}
-                            {getDisplayTime(world, nextWorldTime)}
-                            {worldTimeLeft && <small className="text-gray-400"> ({worldTimeLeft})</small>}
-                        </span>
-                    </div>
-                </>
-                </div>
             </div>
-            <details className="text-xs text-gray-400">
-                <summary className="cursor-pointer">다이나믹 섬 16곳 · 상시 입장</summary>
-                <p className="mt-2 leading-relaxed">{DYNAMIC_ISLANDS.join(" · ")}</p>
-            </details>
-            {pending ? (
-                <div className="w-full h-[120px] animate-pulse bg-[var(--overlay-ink)]/5 rounded-2xl" />
-            ) : error ? (
-                <div role="alert" className="flex min-h-[120px] flex-col items-center justify-center gap-3 rounded-2xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-1a1d24)] px-4 text-center text-sm text-gray-400">
-                    <p>일정을 불러오지 못했어요.</p>
-                    <button type="button" onClick={() => setRetry(value => value + 1)} className="rounded px-3 py-1 text-[#5B69FF] hover:underline">다시 불러오기</button>
-                </div>
-            ) : (
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {islands.length > 0 ? islands.map(item => {
-                        const nextIslandTime = getNextTime(item.times);
-                        const isFinished = nextIslandTime === "END";
-                        const timeLeft = getTimeLeftStr(nextIslandTime);
-                        const displayTime = getDisplayTime(item.times, nextIslandTime);
-
-                        const isDimmed = isFinished || isPastDate(selectedDate);
-
-                        return (
-                            <IslandScheduleDetails key={`${selectedDate}-${item.name}`} item={item}>
-                            <div className={`relative flex flex-col p-4 rounded-2xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-1a1d24)] transition-all h-[115px] group ${isDimmed ? "opacity-50 grayscale" : ""}`}>
-
-                                {/* 1. [상단] 이름/이미지 영역 (flex-1로 남는 공간 차지) */}
-                                <div className="flex-1 flex justify-between items-start min-w-0">
-                                    <div className="flex items-center gap-3 min-w-0 w-full">
-                                        <div className="w-7.5 h-7.5 rounded-lg bg-[var(--surface-252830)] border border-[var(--overlay-ink)]/5 overflow-hidden shrink-0">
-                                            {item.image ? (
-                                                <img src={item.image} alt={item.name} className="w-full h-full object-cover" />
-                                            ) : (
-                                                <div className="w-full h-full flex items-center justify-center text-gray-500"><Map size={20} /></div>
-                                            )}
-                                        </div>
-                                        <div className="flex flex-col min-w-0 flex-1">
-                                            <span className="text-base font-bold text-gray-100 leading-tight truncate w-full">
-                                                {item.name}
-                                            </span>
-                                        </div>
-                                    </div>
-                                </div>
-
-                                {/* my-3: 위아래 간격, h-px: 1픽셀 높이, bg-[var(--overlay-ink)]/5: 선 색상 */}
-                                <div className="w-full h-[0.5px] bg-[var(--overlay-ink)]/5 mb-3 mt-2 shrink-0" />
-
-                                {/* 3. [하단] 보상/시간 영역 (높이 고정 h-[36px]) */}
-                                {/* 높이를 고정했기 때문에 내용이 1줄이든 2줄이든 카드 모양이 변하지 않음 */}
-                                <div className="h-[36px] flex justify-between items-center shrink-0 w-full">
-
-                                    {/* 보상 아이콘 */}
-                                    <div className="flex gap-1.5 overflow-hidden">
-                                        {item.rewardItems.slice(0, 5).map((reward, rIdx) => (
-                                            <div key={rIdx} className="relative group/reward">
-                                                <img
-                                                    src={reward.icon}
-                                                    alt={reward.name}
-                                                    className="w-6 h-6 rounded bg-[var(--surface-252830)] border border-[var(--overlay-ink)]/10 object-cover opacity-80 group-hover/reward:opacity-100 transition-opacity"
-                                                />
-                                            </div>
-                                        ))}
-                                    </div>
-
-                                    {/* 시간 텍스트 (우측 정렬) */}
-                                    <div className="flex flex-col items-end justify-center">
-                                        {/* 시간 표시 */}
-                                        <span className={`text-base font-bold leading-none ${isDimmed ? "text-gray-500" : "text-gray-200"}`}>
-                                            {displayTime}
-                                        </span>
-
-                                        {/* 텍스트가 없어도 높이 14px을 유지하여 윗줄이 내려오지 않게 함 */}
-                                        <div className="flex items-center mt-0.5">
-                                            {(!isDimmed && timeLeft) && (
-                                                <span className="text-[12px] text-gray-500 font-medium leading-none whitespace-nowrap">
-                                                    {timeLeft}
-                                                </span>
-                                            )}
-                                        </div>
-                                    </div>
-                                </div>
+            {pending ? <div className="h-28 animate-pulse rounded-xl bg-[var(--overlay-ink)]/5" /> : selectedDate < PART_TWO_DATE
+                ? <p className="py-6 text-center text-sm text-gray-400">12월 23일부터 정규 일정을 제공합니다.</p>
+                : <div className="grid items-start gap-3 md:grid-cols-3">
+                    {cards.map(({ title, times, icon: Icon, color, tint, subtitle, hint, names, detail }) => {
+                        const next = getNextTime(times);
+                        const remaining = getTimeLeftStr(next);
+                        return <details key={title} className="group overflow-hidden rounded-xl border border-[var(--overlay-ink)]/10 bg-[var(--surface-1a1d24)] transition-colors hover:border-[var(--overlay-ink)]/25">
+                            <summary className="relative cursor-pointer list-none overflow-hidden p-4 [&::-webkit-details-marker]:hidden"
+                                style={{ background: `radial-gradient(ellipse at 95% 85%, ${tint}29, transparent 72%)` }}>
+                                <Icon aria-hidden size={106} strokeWidth={1.1} color={tint}
+                                    className="pointer-events-none absolute -bottom-5 -right-2 -rotate-12 opacity-[0.14] transition-transform group-open:scale-110" />
+                                <span className="relative flex items-center gap-2.5">
+                                    <span className="grid h-9 w-9 place-items-center rounded-xl border" style={{backgroundColor:tint+"20", borderColor:tint+"40"}}>
+                                        <Icon size={19} color={color} aria-hidden />
+                                    </span>
+                                    <span className="text-sm font-bold text-white sm:text-base">{title}</span>
+                                    <ChevronDown size={16} aria-hidden className="ml-auto text-gray-400 transition-transform group-open:rotate-180" />
+                                </span>
+                                <span className="relative mt-4 flex items-baseline gap-2 text-sm font-bold tabular-nums">
+                                    {next && next !== "END" && <span className="text-xs text-gray-400">{isToday(selectedDate) ? "다음" : "첫"} {hint}</span>}
+                                    <span className="text-xl tracking-tight" style={{color: remaining || next && next !== "END" ? color : undefined}}>
+                                        {getDisplayTime(times, next)}
+                                    </span>
+                                    {remaining && <span className="text-xs font-medium text-gray-300">{remaining} 후</span>}
+                                </span>
+                                <span className="relative mt-1 block text-xs text-gray-400">{subtitle}</span>
+                            </summary>
+                            <div className="space-y-3 border-t border-[var(--overlay-ink)]/5 p-4 text-xs leading-relaxed text-gray-400">
+                                <p>{detail}</p>
+                                {names.length > 0 && <p className="break-keep text-gray-300">{names.join(" · ")}</p>}
+                                {times.length > 0 && <div className="grid grid-cols-4 gap-1.5 tabular-nums sm:grid-cols-6 md:grid-cols-4 lg:grid-cols-6">
+                                    {times.map(time => <span key={time} style={time === next ? { color, backgroundColor:tint+"20" } : undefined}
+                                        className="rounded bg-[var(--overlay-ink)]/5 py-1 text-center">{time}</span>)}
+                                </div>}
                             </div>
-                            </IslandScheduleDetails>
-                        );
-                    }) : (
-                        <div className="md:col-span-3 min-h-[120px] flex items-center justify-center text-gray-500 text-sm bg-[var(--surface-1a1d24)] border border-[var(--overlay-ink)]/5 rounded-2xl">
-                            선택한 날짜에 제공된 모험 섬 일정이 없습니다.
-                        </div>
-                    )}
-                </div>
-            )}
+                        </details>;
+                    })}
+                </div>}
+            {error && <button type="button" className="text-xs text-gray-400" onClick={() => setRetry(n => n+1)}>정규 시간표 표시 중 · 다시 조회</button>}
         </div>
     );
 }

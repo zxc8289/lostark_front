@@ -1,4 +1,5 @@
 import { WINTER_RAIDS, raidInformation, type RaidGate } from "@/server/data/raids";
+import { getSelectedRaidGates } from "./raid-gates";
 import type { CharacterTaskPrefs } from "./raid-prefs";
 
 type RaidRewardPolicy = {
@@ -81,13 +82,14 @@ export function getSelectedGoldRaids(prefs: CharacterTaskPrefs, defaultSelected 
     const names = [...(prefs.order ?? []), ...Object.keys(prefs.raids)];
     return selectGoldRaidNames(names, (name) => {
         const raid = prefs.raids[name];
-        return !!raid?.enabled && (raid.isGold ?? defaultSelected);
+        return !!raid?.enabled && (raid.isGold ?? defaultSelected)
+            && getSelectedRaidGates(name, raid).some(gate => !gate.pending);
     });
 }
 
-// Until a separate amount is provided, convert the entire existing reward to bound gold.
+// 미지정 캐릭터 지급액이 없는 관문은 확인된 금액만 합산한다.
 export function getCharacterBoundGold(reward: Pick<RaidGate, "gold" | "boundGold" | "characterBoundGold">) {
-    return reward.characterBoundGold ?? (reward.gold + reward.boundGold);
+    return reward.characterBoundGold ?? 0;
 }
 
 export function getNetGateGold(

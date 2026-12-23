@@ -1,8 +1,8 @@
 import { raidInformation, type DifficultyKey, type RaidGate, type RaidKind } from "@/server/data/raids";
 import { MAX_GOLD_CHARACTERS, getCharacterBoundGold, getRaidGoldMode, isRaidGoldEligible, raidRewardPolicy, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
-import { meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
+import { type RaidSortMode, compareRaidRewards, meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
 
-export type WeeklyGoldSortMode = "gold" | "latest";
+export type WeeklyGoldSortMode = RaidSortMode;
 
 export type WeeklyGoldRaidOption = {
     id: string;
@@ -23,6 +23,7 @@ export type WeeklyGoldCharacterInput = {
     name: string;
     itemLevel: number;
     raidIds: string[];
+    manualBoundGold?: Record<string, number>;
     earnsGold: boolean;
 };
 
@@ -32,6 +33,7 @@ export type WeeklyGoldCharacterResult = {
     itemLevel: number;
     earnsGold: boolean;
     goldMode: RaidGoldMode;
+    pendingBoundGold: boolean;
     raids: WeeklyGoldRaidOption[];
     gold: number;
     boundGold: number;
@@ -77,7 +79,8 @@ export function getWeeklyGoldRaidOptions(): WeeklyGoldRaidOption[] {
                         entryCombatPower: info.entryCombatPower,
                         gold,
                         boundGold,
-                        characterBoundGold: info.gates.reduce((sum, gate) => sum + getCharacterBoundGold(gate), 0),
+                        characterBoundGold: info.gates.every(gate => gate.characterBoundGold !== undefined)
+                            ? info.gates.reduce((sum, gate) => sum + getCharacterBoundGold(gate), 0) : undefined,
                         totalGold: gold + boundGold,
                         releaseDate: raid.releaseDate,
                     };
@@ -94,8 +97,8 @@ export function getWeeklyGoldRaidOptions(): WeeklyGoldRaidOption[] {
 export function recommendWeeklyGoldRaids(
     itemLevel: number,
     options: WeeklyGoldRaidOption[],
-    sortMode: WeeklyGoldSortMode = "gold",
-    { limit = raidRewardPolicy.maxGoldRaids, combatPower }: { limit?: number; combatPower?: string | number } = {},
+    sortMode: WeeklyGoldSortMode = "trade",
+    { limit = raidRewardPolicy.maxGoldRaids, combatPower, boundOnly = false }: { limit?: number; boundOnly?: boolean; combatPower?: string | number } = {},
 ) {
     const bestByRaid = new Map<string, WeeklyGoldRaidOption>();
 
@@ -104,34 +107,14 @@ export function recommendWeeklyGoldRaids(
         if (!isRaidGoldEligible(option.raidName)) return;
 
         const current = bestByRaid.get(option.raidName);
-        if (!current) {
-            bestByRaid.set(option.raidName, option);
-            return;
-        }
-
-        if (option.level > current.level) {
-            bestByRaid.set(option.raidName, option);
-            return;
-        }
-
-        if (option.level === current.level && option.totalGold > current.totalGold) {
+        if (!current || compareRaidRewards(option, current, sortMode, boundOnly) < 0) {
             bestByRaid.set(option.raidName, option);
         }
     });
 
     return Array.from(bestByRaid.values())
-        .sort((a, b) => {
-            if (sortMode === "latest") {
-                if (b.releaseDate !== a.releaseDate) return b.releaseDate.localeCompare(a.releaseDate);
-                if (b.level !== a.level) return b.level - a.level;
-                return b.totalGold - a.totalGold;
-            }
-
-            if (b.totalGold !== a.totalGold) return b.totalGold - a.totalGold;
-            if (b.level !== a.level) return b.level - a.level;
-            return b.releaseDate.localeCompare(a.releaseDate);
-        })
-        .slice(0, limit);
+        .sort((a, b) => compareRaidRewards(a, b, sortMode, boundOnly))
+        .slice(0, Math.max(0, Math.min(limit, raidRewardPolicy.maxGoldRaids)));
 }
 
 export function calculateWeeklyGoldRoster(
@@ -156,8 +139,14 @@ export function calculateWeeklyGoldRoster(
         const goldMode = getRaidGoldMode(!goldLimitEnabled || designated.has(character.id), designatedCount);
         const earnsGold = goldMode !== "none";
         const characterGold = goldMode === "standard" ? raids.reduce((sum, raid) => sum + raid.gold, 0) : 0;
+        let pendingBoundGold = false;
         const characterBoundGold = raids.reduce((sum, raid) => {
-            if (goldMode === "character-bound") return sum + getCharacterBoundGold(raid);
+            if (goldMode === "character-bound") {
+                const amount = raid.characterBoundGold ?? character.manualBoundGold?.[raid.id];
+                if (amount !== undefined && Number.isSafeInteger(amount) && amount >= 0) return sum + amount;
+                pendingBoundGold = true;
+                return sum;
+            }
             return sum + (goldMode === "standard" ? raid.boundGold : 0);
         }, 0);
 
@@ -171,7 +160,7 @@ export function calculateWeeklyGoldRoster(
             name: character.name,
             itemLevel: character.itemLevel,
             earnsGold,
-            goldMode,
+            goldMode, pendingBoundGold,
             raids,
             gold: characterGold,
             boundGold: characterBoundGold,

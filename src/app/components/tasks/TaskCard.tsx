@@ -1,5 +1,5 @@
 "use client";
-import { difficultyTone } from "@/app/lib/tasks/raid-display";
+import { difficultyTone, masterStyle } from "@/app/lib/tasks/raid-display";
 import { isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
 
 import React, { useMemo } from "react";
@@ -26,6 +26,7 @@ type Props = {
 const DIFF = {
     하드: { badge: "bg-[#FF5252]/10 text-[#FF5252] border border-none", check: "bg-[#ff5a5a] text-white", hover: "hover:bg-[#FF5252] hover:text-white" },
     노말: { badge: "bg-[#5B69FF]/10 text-[#5B69FF] border border-none", check: "bg-[#5B69FF] text-white", hover: "hover:bg-[#5B69FF] hover:text-white" },
+    마스터: masterStyle,
     나메: { badge: "bg-[#6D28D9]/20 text-[#D6BCFA] border border-none", check: "bg-[#6D28D9] text-white", hover: "hover:bg-[#6D28D9] hover:text-white" },
     싱글: { badge: "bg-[#F1F5F9]/10 text-[#F1F5F9] border border-none", check: "bg-[#F1F5F9] text-[#111217] font-bold", hover: "hover:bg-[#F1F5F9] hover:text-[#111217]" },
 } as const;

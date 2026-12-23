@@ -1,5 +1,7 @@
 "use client";
 
+import RaidPriority from "@/app/components/tasks/RaidPriority";
+
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
 import AnimatedNumber from "../../AnimatedNumber";
 import TaskTable from "../../TaskTable";
@@ -40,7 +42,7 @@ function SortableCardStripWrapper({ id, character, tasks, onEdit, onReorderTask,
 export default function WeeklyRaidTab() {
     const {
         usingDemo, totalRemainingTasks, remainingCharacters, totalRemainingGold, isAllCleared,
-        totalGold, totalBoundGold, totalRemainingBoundGold, isAllView, setShowAllViewWarning,
+        totalGold, totalBoundGold, totalRemainingBoundGold, pendingBoundGold, isAllView, setShowAllViewWarning,
         handleMyRefreshAccount, isRefreshing, setAutoSetupConfirmOpen, showAutoSetupSettings,
         setShowAutoSetupSettings, autoSetupCharCount, setAutoSetupCharCount, autoSetupSortType,
         setAutoSetupSortType, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
@@ -157,6 +159,7 @@ export default function WeeklyRaidTab() {
                                 <span className="hidden sm:inline">귀속 골드</span>
                             </span>
                             <div className={["inline-flex items-baseline justify-end", "min-w-[38px] sm:min-w-[50px]", "text-[10.5px] sm:text-sm font-semibold", "tabular-nums", isAllCleared ? "line-through decoration-gray-300 decoration-1 text-gray-400" : "text-gray-400"].join(" ")}>
+                                {pendingBoundGold && <span className="mr-1 text-[10px] text-gray-400">일부 확인 중</span>}
                                 <AnimatedNumber value={isAllCleared ? totalBoundGold : totalRemainingBoundGold} />
                                 <span className="ml-[1px] text-[8.5px] sm:text-[0.75em]">g</span>
                             </div>
@@ -213,20 +216,7 @@ export default function WeeklyRaidTab() {
 
                                     <div className="space-y-1.5 mb-5">
                                         <span className="text-[11px] text-gray-400 block">레이드 우선순위</span>
-                                        <div className="grid grid-cols-2 gap-1 p-1 bg-[var(--surface-0f1115)] rounded-lg border border-[var(--overlay-ink)]/5">
-                                            <button
-                                                onClick={(e) => { e.stopPropagation(); setAutoSetupSortType("latest"); }}
-                                                className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "latest" ? "bg-[#5B69FF] text-white" : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"}`}
-                                            >
-                                                최신순
-                                            </button>
-                                            <button
-                                                onClick={(e) => { e.stopPropagation(); setAutoSetupSortType("gold"); }}
-                                                className={`py-1.5 text-[10px] font-bold rounded-md transition-all ${autoSetupSortType === "gold" ? "bg-[#5B69FF] text-white" : "text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5"}`}
-                                            >
-                                                골드순
-                                            </button>
-                                        </div>
+                                        <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
                                     </div>
 
                                     <button

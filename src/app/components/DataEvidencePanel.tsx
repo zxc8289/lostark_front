@@ -1,4 +1,4 @@
-import { raidInformation, type DifficultyKey } from "@/server/data/raids";
+import { raidDifficultyLabel, raidInformation, type DifficultyKey } from "@/server/data/raids";
 import { EVIDENCE_REVIEWED_AT, getRaidEvidence, officialSources } from "../lib/data-evidence";
 import { RAID_DATA } from "../lib/calculators/dps-reference";
 import { GuidePanel } from "./GuidePageLayout";
@@ -8,13 +8,13 @@ export default function DataEvidencePanel() {
   return <GuidePanel id="verification" title="자료 출처와 레이드 보상표">
     <p>확인 기록 작성: <time dateTime={EVIDENCE_REVIEWED_AT}>2026. 10. 18</time>. 공식 가이드, 운영자의 인게임 확인 자료와 자체 계산 기준을 구분해 안내합니다. 이 날짜는 출처 설명을 정리한 날짜입니다.</p>
     <ul className="space-y-3">{Object.values(officialSources).map(source => <li key={source.href} className="rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-121318)] p-4"><a href={source.href} className="text-[#A6AEFF] hover:underline">{source.title} ↗</a><p className="mt-1 text-xs leading-6">{source.scope}</p></li>)}</ul>
-    <p>카제로스 서막·1~4막·종막의 노말·하드 입장 레벨과 관문 수를 공식 가이드 표와 대조했습니다. 아래 표의 골드·재료·비용은 운영자가 인게임 보상을 직접 확인해 정리한 수치입니다.</p>
+    <p>카제로스 서막·1~4막·종막의 노말·하드 입장 레벨과 관문 수를 공식 가이드 표와 대조했습니다. 2부 골드와 더보기 비용은 12월 23일 공식 보상표를 기준으로 합니다.</p>
     <details className="rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-121318)]">
       <summary className="cursor-pointer px-4 py-3 text-gray-200">전체 레이드·난이도별 보상과 자료 출처 ({raids.length}개)</summary>
       <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">
         <caption className="p-4 text-left text-gray-500">기본 보상 · 골드 수령 가능 여부, 무료 더보기와 할인은 별도 확인</caption>
         <thead className="bg-[var(--overlay-ink)]/5 text-gray-200"><tr>{["레이드 / 난이도", "입장·관문", "거래 가능", "귀속", "더보기", "보상 출처"].map(h=><th className="px-4 py-3 font-medium" key={h}>{h}</th>)}</tr></thead>
-        <tbody>{raids.map(({name,difficulty,data,evidence})=><tr className="border-t border-[var(--overlay-ink)]/5" key={`${name}-${difficulty}`}><th scope="row" className="px-4 py-3 font-medium text-gray-300">{name} / {difficulty}</th><td className="px-4 py-3">{data.level} / {data.gates.length}관문<br />{evidence.rulesMatch ? "공식 규칙 대조" : "사이트 저장값"}</td><td className="px-4 py-3">{data.gold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.boundGold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.gates.reduce((sum,g)=>sum+g.bonusCost,0).toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{evidence.rewardSource}</td></tr>)}</tbody>
+        <tbody>{raids.map(({name,difficulty,data,evidence})=><tr className="border-t border-[var(--overlay-ink)]/5" key={`${name}-${difficulty}`}><th scope="row" className="px-4 py-3 font-medium text-gray-300">{name} / {raidDifficultyLabel(name, difficulty)}</th><td className="px-4 py-3">{data.level}{data.entryCombatPower ? " · 전투력 " + data.entryCombatPower : ""} / {data.gates.length}관문<br />{evidence.rulesMatch ? "공식 규칙 대조" : "사이트 저장값"}</td><td className="px-4 py-3">{data.gold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.boundGold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.gates.reduce((sum,g)=>sum+g.bonusCost,0).toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.gold + data.boundGold > 0 ? evidence.rewardSource : "골드 없음"}</td></tr>)}</tbody>
       </table></div>
     </details>
     <details className="rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-121318)] p-4">

@@ -1,6 +1,6 @@
 "use client";
 
-import { difficultyTone } from "@/app/lib/tasks/raid-display";
+import { difficultyTone, gateStyles, masterStyle } from "@/app/lib/tasks/raid-display";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
 import { Plus, Users, Swords, X, AlertTriangle, Check, ChevronLeft, ChevronRight, Edit2, Loader2, Filter, ChevronUp, ChevronDown, Search, ArrowUpDown, Calendar, Pin, Zap, Wand2, Settings } from "lucide-react";
 import {
@@ -20,7 +20,7 @@ import type { PartyMemberTasks } from "@/app/party-tasks/[partyId]/page";
 import { raidInformation, raidDifficultyLabel as getDisplayDifficulty, isPartyDifficulty, type DifficultyKey } from "@/server/data/raids";
 import {
     getGateDifficulty, getRaidGateIndices, getSelectedRaidGates, getSelectionLabel,
-    getSelectionEntryRequirements, getSelectionSignature, hasMatchingGateDifficulties, meetsRaidEntryRequirements,
+    normalizeRaidGroups, getSelectionEntryRequirements, getSelectionSignature, hasMatchingGateDifficulties, meetsRaidEntryRequirements,
     type GateDifficulties, type RaidDifficultySelection,
 } from "@/app/lib/tasks/raid-gates";
 import {
@@ -112,6 +112,10 @@ const difficultyColors: Record<string, { badge: string; active: string; shadow: 
         check: "bg-[#5B69FF] text-white border-[#5B69FF]",
         hover: "hover:text-[#5B69FF] hover:bg-[#5B69FF]/10 hover:border-[#5B69FF]/30",
     },
+    "마스터": {
+        ...masterStyle,
+        hover: "hover:text-[var(--raid-master-text)] hover:bg-[#F5B83D]/10 hover:border-[#F5B83D]/30",
+    },
     "나메": {
         badge: "bg-[#6D28D9]/20 text-[#D6BCFA]",
         active: "bg-[#6D28D9] border-[#6D28D9] text-white",
@@ -127,13 +131,6 @@ const difficultyColors: Record<string, { badge: string; active: string; shadow: 
         hover: "hover:text-[#F1F5F9] hover:bg-[#F1F5F9]/10 hover:border-[#F1F5F9]/30",
     }
 };
-
-const DIFF_STYLES = {
-    하드: { check: "bg-[#FF5252] text-white border-[#FF5252]", idle: "bg-[#FF5252]/8 text-[#FFB3B3]/80 border-[#FF5252]/40", hover: "hover:bg-[#FF5252] hover:text-white" },
-    노말: { check: "bg-[#5B69FF] text-white border-[#5B69FF]", idle: "bg-[#5B69FF]/8 text-[#C0C6FF]/85 border-[#5B69FF]/40", hover: "hover:bg-[#5B69FF] hover:text-white" },
-    나메: { check: "bg-[#6D28D9] text-white border-[#6D28D9]", idle: "bg-[#6D28D9]/8 text-[#D6BCFA]/85 border-[#6D28D9]/75", hover: "hover:bg-[#6D28D9] hover:text-white" },
-    싱글: { check: "bg-[#F1F5F9] text-[#111217] border-[#F1F5F9]", idle: "bg-[var(--overlay-ink)]/5 text-white/70 border-[var(--overlay-ink)]/20", hover: "hover:bg-[#F1F5F9] hover:text-[#111217]" },
-} as const;
 
 const POSITIONAL_TYPES: Record<string, "BACK_HEAD" | "HIT_MASTER" | "QUASI"> = {
     "디스트로이어(분노의 망치)": "BACK_HEAD", "디스트로이어(중력 수련)": "BACK_HEAD", "슬레이어(포식자)": "BACK_HEAD", "슬레이어(처단자)": "BACK_HEAD",
@@ -188,6 +185,10 @@ const SYNERGY_MAP: Record<string, string[]> = {
     "환수사": ["방깎"],
     "가디언나이트": ["피증"]
 };
+
+// 12/23 변경 비율을 편성 점수에 반영한다. 실제 피해량 계산과는 별개다.
+const POSITIONAL_SYNERGY_RATIO = 2 / 5;
+const CRIT_SYNERGY_RATIO = 9 / 10;
 
 function getCharSynergies(className: string, engraving: string, tracerSynergy: string): string[] {
     if (className === "트레이서") return tracerSynergy ? [tracerSynergy] : [];
@@ -395,10 +396,10 @@ export default function RaidPlannerTab({
 
     useEffect(() => {
         if (disablePersistence) {
-            const demoGroups = initialGroups ?? [];
+            const demoGroups = normalizeRaidGroups(initialGroups ?? []);
             setGroups(demoGroups);
             setOriginalGroups(demoGroups);
-            setOtherGroups(initialOtherGroups ?? []);
+            setOtherGroups(normalizeRaidGroups(initialOtherGroups ?? []));
             setIsEditMode(false);
             setIsLoading(false);
             return;
@@ -416,8 +417,9 @@ export default function RaidPlannerTab({
                 if (res.ok) {
                     const data = await res.json();
                     if (data.groups && data.groups.length > 0) {
-                        setGroups(data.groups);
-                        setOriginalGroups(data.groups);
+                        const loaded = normalizeRaidGroups<RaidGroup>(data.groups);
+                        setGroups(loaded);
+                        setOriginalGroups(loaded);
                         setIsEditMode(false);
                     } else {
                         setIsEditMode(false);
@@ -427,7 +429,7 @@ export default function RaidPlannerTab({
                 if (otherRes.ok) {
                     const otherData = await otherRes.json();
                     if (otherData.groups && otherData.groups.length > 0) {
-                        setOtherGroups(otherData.groups);
+                        setOtherGroups(normalizeRaidGroups<RaidGroup>(otherData.groups));
                     }
                 }
 
@@ -458,10 +460,11 @@ export default function RaidPlannerTab({
 
     useEffect(() => {
         if (!realtimeUpdate?.groups) return;
-        setGroups(realtimeUpdate.groups);
-        setOriginalGroups(realtimeUpdate.groups);
+        const loaded = normalizeRaidGroups(realtimeUpdate.groups);
+        setGroups(loaded);
+        setOriginalGroups(loaded);
         setActiveGroupId((current) =>
-            current && realtimeUpdate.groups.some((group) => group.id === current) ? current : null
+            current && loaded.some((group) => group.id === current) ? current : null
         );
     }, [realtimeUpdate?.updatedAt]);
 
@@ -1208,7 +1211,7 @@ export default function RaidPlannerTab({
                     let overlapCount = 0;
                     cSyns.forEach(s => {
                         if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
-                            overlapCount++;
+                            overlapCount += s === "치적" ? CRIT_SYNERGY_RATIO : 1;
                         }
                     });
 
@@ -1218,7 +1221,7 @@ export default function RaidPlannerTab({
                     const posType = getCharPositionalType(cClassName, cEngraving);
                     const bringsBackHeadSynergy = cSyns.includes("백헤드 피증");
 
-                    const posBonusMultiplier = autoSetupSortType === "synergy" ? 1 : 0.4;
+                    const posBonusMultiplier = POSITIONAL_SYNERGY_RATIO * (autoSetupSortType === "synergy" ? 1 : 0.4);
                     if (hasBackHeadSynergy) {
                         if (posType === "BACK_HEAD") score += (5000 * posBonusMultiplier);
                         else if (posType === "QUASI") score += (2000 * posBonusMultiplier);
@@ -1339,7 +1342,7 @@ export default function RaidPlannerTab({
                     maxMembers = (info as any).maxMembers;
                 } else {
                     if (info.kind === "어비스" || raidName.includes("쿠크") || raidName.includes("세르카") || raidName.includes("카양겔") || raidName.includes("상아탑")) maxMembers = 4;
-                    else if (info.kind === "에픽") maxMembers = 16;
+                    else if (info.kind === "에픽") maxMembers = 8;
                 }
                 const ownerCounts = new Map<string, number>();
                 let dpsCount = 0;
@@ -1466,7 +1469,7 @@ export default function RaidPlannerTab({
                         let overlapCount = 0;
                         cSyns.forEach(s => {
                             if (s !== "방깎" && s !== "백헤드 피증" && partySynergies.has(s)) {
-                                overlapCount++;
+                                overlapCount += s === "치적" ? CRIT_SYNERGY_RATIO : 1;
                             }
                         });
 
@@ -1478,7 +1481,7 @@ export default function RaidPlannerTab({
                         const bringsBackHeadSynergy = cSyns.includes("백헤드 피증");
 
                         // 💡 [옵션 반영] 백헤드 가점 보너스
-                        const posBonusMultiplier = autoSetupSortType === "synergy" ? 1 : 0.4;
+                        const posBonusMultiplier = POSITIONAL_SYNERGY_RATIO * (autoSetupSortType === "synergy" ? 1 : 0.4);
                         if (hasBackHeadSynergy) {
                             if (posType === "BACK_HEAD") score += (5000 * posBonusMultiplier);
                             else if (posType === "QUASI") score += (2000 * posBonusMultiplier);
@@ -1564,7 +1567,7 @@ export default function RaidPlannerTab({
             max = (info as any).maxMembers;
         } else {
             if (info.kind === "어비스") max = 4;
-            else if (info.kind === "에픽") max = 16;
+            else if (info.kind === "에픽") max = 8;
             if (raidName.includes("쿠크") || raidName.includes("세르카") || raidName.includes("카양겔") || raidName.includes("상아탑")) {
                 max = 4;
             }
@@ -2026,7 +2029,7 @@ export default function RaidPlannerTab({
                                                 <div className="space-y-1.5">
                                                     <label className="text-[11px] text-gray-400 block">트레이서 시너지
                                     <select className="ml-2 bg-[var(--surface-16181d)] p-1" value={tracerSynergy} onChange={e => setTracerSynergy(e.target.value)}>
-                                        <option value="">미확인 · 제외</option>
+                                        <option value="">확인 중 · 제외</option>
                                         {[...new Set(Object.values(SYNERGY_MAP).flat())].map(value => <option key={value}>{value}</option>)}
                                     </select>
                                 </label>
@@ -2745,7 +2748,7 @@ function ReadOnlyGroupCard({
     onToggleCharPin?: (groupId: string, slotIndex: number) => void;
 }) {
     const [page, setPage] = useState(0);
-    const colors = difficultyColors[group.difficulty] || difficultyColors["노말"];
+    const colors = difficultyColors[difficultyTone(group.difficulty)] || difficultyColors["노말"];
     const resetCountdown = group.resetAt ? Math.max(0, Math.ceil((group.resetAt - now) / 1000)) : undefined;
     const isEpic = group.maxMembers > 8;
     const totalPages = Math.ceil(group.maxMembers / 8) || 1;
@@ -2846,7 +2849,7 @@ function ReadOnlyGroupCard({
                                     const partyGroupChars = charStates.filter((c): c is NonNullable<typeof c> => c !== null && !c.isGuest);
                                     const isAllChecked = partyGroupChars.length > 0 && partyGroupChars.every(c => c.currentGates.includes(g));
                                     const gateDifficulty = getGateDifficulty(groupSelection(group), g);
-                                    const diffStyle = DIFF_STYLES[difficultyTone(gateDifficulty)] || DIFF_STYLES["노말"];
+                                    const diffStyle = gateStyles[difficultyTone(gateDifficulty)];
 
                                     return (
                                         <button
@@ -3050,7 +3053,7 @@ function GroupCard({
         return times;
     }, []);
 
-    const colors = difficultyColors[group.difficulty] || difficultyColors["노말"];
+    const colors = difficultyColors[difficultyTone(group.difficulty)] || difficultyColors["노말"];
     const isEpic = group.maxMembers > 8;
     const totalPages = Math.ceil(group.maxMembers / 8) || 1;
     const absoluteStartIndex = page * 8;
@@ -3319,7 +3322,7 @@ function WaitlistDroppable({ characters, activeGroup, onAutoFill, isTemporaryMod
         id: "waitlist",
     });
 
-    const diffColors = activeGroup ? (difficultyColors[activeGroup.difficulty] || difficultyColors["노말"]) : null;
+    const diffColors = activeGroup ? (difficultyColors[difficultyTone(activeGroup.difficulty)] || difficultyColors["노말"]) : null;
 
     const groupedCharacters = useMemo(() => {
         const map = new Map<string, { ownerName: string; chars: any[] }>();

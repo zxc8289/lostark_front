@@ -1,4 +1,5 @@
 "use client";
+import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
 
 import { getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
 import { getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
@@ -155,13 +156,13 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     }
   });
 
-  const [autoSetupSortType, setAutoSetupSortType] = useState<"latest" | "gold">(() => {
-    if (typeof window === "undefined") return "latest";
+  const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
+    if (typeof window === "undefined") return "trade";
     try {
       const saved = localStorage.getItem("raidTaskAutoSetupSortType");
-      return saved === "gold" ? "gold" : "latest";
+      return readRaidSortMode(saved);
     } catch {
-      return "latest";
+      return "trade";
     }
   });
 
@@ -685,7 +686,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         }, 0)
         : 0;
 
-      const right = <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">{totalGold.toLocaleString()}g</span>;
+      const right = <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">{goldMode === "character-bound" && getSelectedGoldRaids(prefs).has(raidName) && diff.gates.some(g => g.characterBoundGold === undefined) ? "확인 중" : totalGold.toLocaleString() + "g"}</span>;
 
       items.push({
         id: raidName,
@@ -850,7 +851,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     } catch (e) { console.error("계정 삭제 중 오류 발생:", e); }
   };
 
-  const handleAutoSetup = (charCount: number = 6, sortType: "latest" | "gold" = "latest") => {
+  const handleAutoSetup = (charCount: number = 6, sortType: RaidSortMode = "trade") => {
     if (!currentActiveAccount?.summary?.roster || currentActiveAccount.summary.roster.length === 0) return;
     const roster = currentActiveAccount.summary.roster;
     const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, effectivePrefsByChar, charCount, sortType);
@@ -974,7 +975,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     return {safeGoldDesignatedByChar: designated, designationCounts: counts};
   }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, currentActiveAccount, isAllView, accounts]);
 
-  const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0 } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
+  const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0, pendingBoundGold } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
     return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts) as any;
   }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts]);
 
@@ -1032,7 +1033,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
   // 🔥 Context 값 통합
   const contextValue = {
     usingDemo, totalRemainingTasks, remainingCharacters, totalRemainingGold, isAllCleared,
-    totalGold, totalBoundGold, totalRemainingBoundGold, isAllView, setShowAllViewWarning,
+    totalGold, totalBoundGold, totalRemainingBoundGold, pendingBoundGold, isAllView, setShowAllViewWarning,
     handleMyRefreshAccount, isRefreshing, setAutoSetupConfirmOpen, showAutoSetupSettings,
     setShowAutoSetupSettings, autoSetupCharCount, setAutoSetupCharCount, autoSetupSortType,
     setAutoSetupSortType, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
@@ -1187,7 +1188,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
                         일일 숙제 체크
                       </h3>
                       <p className="mt-2 text-[12px] leading-5 text-gray-400 break-keep">
-                        혼돈의 균열, 가디언 토벌 같은 일일 숙제 진행 여부를 관리할 수 있습니다.
+                        모험가 의뢰, 가디언 프론티어 같은 일일 숙제 진행 여부를 관리할 수 있습니다.
                       </p>
                     </div>
 
@@ -1278,9 +1279,8 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
                 </div>
                 <h3 className="text-lg font-bold text-white mb-2">자동 세팅을 진행하시겠습니까?</h3>
                 <p className="text-sm text-gray-400 leading-relaxed mb-6">
-                  진행 시 기존에 직접 설정해둔 레이드 세팅이<br />
-                  모두 <strong className="text-white">초기화</strong>되고 새로 덮어씌워집니다.<br />
-                  <span className="text-yellow-500/80 text-xs mt-1 block">(정말 진행하시겠습니까?)</span>
+                  선택한 기준으로 레이드를 다시 구성합니다.<br />
+                  이미 체크한 관문 기록은 유지됩니다.
                 </p>
                 <div className="flex gap-3">
                   <button onClick={() => setAutoSetupConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--overlay-ink)]/5 hover:bg-[var(--overlay-ink)]/10 text-gray-300 font-medium transition-colors text-sm">
@@ -1320,6 +1320,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
             open
             onClose={() => setEditingChar(null)}
             character={editingChar}
+            boundOnly={getRaidGoldMode(!!safeGoldDesignatedByChar[editingChar.name], designationCounts[editingChar.name] ?? 0) === "character-bound"}
             initial={effectivePrefsByChar[editingChar.name] ?? null}
             onSave={(prefs) => {
               setCharPrefs(editingChar.name, () => prefs);
