@@ -9,14 +9,14 @@ import { useEffect, useMemo, useState } from "react";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 import type { RosterCharacter } from "../AddAccount";
 import { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-import { getGateDifficulty, getRaidGateIndices, getSelectionLabel } from "@/app/lib/tasks/raid-gates";
+import { getGateDifficulty, getRaidGateIndices, getSelectionLabel, getSelectionLevel, withGateDifficulty } from "@/app/lib/tasks/raid-gates";
 import {
     autoSelectGoldRaids,
     RAID_PRIORITY_SORT_OPTIONS,
     sortRaidEntriesByPriority,
     type RaidPrioritySortMode,
 } from "@/app/lib/tasks/raid-utils";
-import { Lock, Search, Swords } from "lucide-react";
+import { Bot, Lock, Search, Swords, UsersRound } from "lucide-react";
 
 const DIFF_STYLES = {
     하드: {
@@ -248,10 +248,14 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                         const winter = isWinterRaid(raidName);
                                         const groups = winter ? ["동료", "파티"] : ["전체 관문 난이도"];
                                         const shortLabel = (key: DifficultyKey) => key === "나메" ? "나이트메어" : key.replace(/^동료 /, "");
-                                        const gateOptions = options.filter(key => !winter ||
-                                            isPartyDifficulty(raidName, key) === isPartyDifficulty(raidName, pref.difficulty));
+                                        const gateIndices = getRaidGateIndices(raidName);
+                                        const groupedOptions = groups.map(group => ({
+                                            group,
+                                            Icon: group === "동료" ? Bot : UsersRound,
+                                            keys: options.filter(key => !winter || isPartyDifficulty(raidName, key) === (group === "파티")),
+                                        }));
                                         const curText = getSelectionLabel(raidName, pref) + (selectedData?.pending
-                                            ? "" : selectedData ? " · Lv." + selectedData.level : " · 변경 필요");
+                                            ? "" : selectedData ? " · Lv." + getSelectionLevel(raidName, pref) : " · 변경 필요");
 
                                         return (
                                             <div
@@ -362,19 +366,19 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                     </label>
                                                 </div>
 
-                                                {groups.map(group => (
+                                                {groupedOptions.map(({ group, keys }) => (
                                                     <fieldset key={group} className="mt-3 min-w-0">
                                                         <legend className="mb-1.5 flex items-center gap-1.5 text-xs font-bold text-gray-300">
                                                             {winter && <span className={`h-1.5 w-1.5 rounded-full ${group === "동료" ? "bg-teal-400" : "bg-indigo-400"}`} />}
                                                             {group}
                                                         </legend>
                                                         <div className="bg-[var(--surface-121418)] p-1 rounded-lg grid grid-cols-3 gap-1">
-                                                            {options.filter(key => !winter || isPartyDifficulty(raidName, key) === (group === "파티")).map(key => {
+                                                            {keys.map(key => {
                                                                 const dInfo = info.difficulty[key]!;
                                                                 const ok = dInfo.pending || meetsRaidEntryRequirements(dInfo, ilvl, combatPower);
                                                                 const style = DIFF_STYLES[difficultyTone(key)];
                                                                 const idle = "bg-[var(--surface-2a2e39)]/50 text-gray-500 hover:text-gray-300 hover:bg-[var(--overlay-ink)]/5";
-                                                                const isSelected = pref.enabled && pref.difficulty === key;
+                                                                const isSelected = pref.enabled && gateIndices.every(gate => getGateDifficulty(pref, gate) === key);
 
                                                                 return (
                                                                     <button
@@ -407,45 +411,43 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                     </div>
                                                     </fieldset>
                                                 ))}
-                                                {pref.enabled && getRaidGateIndices(raidName).length > 1 && (
+                                                {pref.enabled && gateIndices.length > 1 && (
                                                     <div className="mt-3 space-y-2">
-                                                        <p className="text-[11px] text-gray-400">관문별 난이도{winter && (isPartyDifficulty(raidName, pref.difficulty) ? " · 파티" : " · 동료")}</p>
-                                                        {getRaidGateIndices(raidName).map(gate => (
+                                                        <p className="text-[11px] text-gray-400">{winter ? "관문별 모드 · 난이도" : "관문별 난이도"}</p>
+                                                        {gateIndices.map(gate => (
                                                             <div key={gate} className="flex items-center gap-2">
-                                                                <span className="w-12 shrink-0 text-xs text-gray-300">{gate}관문</span>
-                                                                <div className="grid flex-1 grid-cols-3 gap-1">
-                                                                    {gateOptions.map(key => {
-                                                                        const data = info.difficulty[key];
-                                                                        const available = !!data?.gates.some(item => item.index === gate)
-                                                                            && (data.pending || meetsRaidEntryRequirements(data, ilvl, combatPower));
-                                                                        const selected = getGateDifficulty(pref, gate) === key;
-                                                                        return (
-                                                                            <button
-                                                                                key={key}
-                                                                                type="button"
-                                                                                disabled={!available}
-                                                                                onClick={() => setState(s => {
-                                                                                    const previous = s.raids[raidName];
-                                                                                    return {
-                                                                                        ...s,
-                                                                                        raids: {
-                                                                                            ...s.raids,
-                                                                                            [raidName]: {
-                                                                                                ...previous,
-                                                                                                gateDifficulties: {
-                                                                                                    ...previous.gateDifficulties,
-                                                                                                    [gate]: key,
-                                                                                                },
+                                                                <span className="shrink-0 text-xs text-gray-300">{gate}관문</span>
+                                                                <div className="min-w-0 flex-1 space-y-1">
+                                                                    {groupedOptions.map(({ group, keys, Icon }) => (
+                                                                        <div key={group} className={winter ? "grid grid-cols-[20px_repeat(3,minmax(0,1fr))] items-center gap-1" : "grid grid-cols-3 gap-1"}>
+                                                                            {winter && <span title={group} className="grid place-items-center text-gray-400"><Icon size={15} aria-label={group} /></span>}
+                                                                            {keys.map(key => {
+                                                                                const data = info.difficulty[key];
+                                                                                const available = !!data?.gates.some(item => item.index === gate)
+                                                                                    && (data.pending || meetsRaidEntryRequirements(data, ilvl, combatPower));
+                                                                                const selected = getGateDifficulty(pref, gate) === key;
+                                                                                return (
+                                                                                    <button
+                                                                                        key={key}
+                                                                                        type="button"
+                                                                                        aria-label={`${gate}관문 ${winter ? group + " " : ""}${shortLabel(key)}`}
+                                                                                        aria-pressed={selected}
+                                                                                        disabled={!available}
+                                                                                        onClick={() => setState(s => ({
+                                                                                            ...s,
+                                                                                            raids: {
+                                                                                                ...s.raids,
+                                                                                                [raidName]: withGateDifficulty(raidName, s.raids[raidName], gate, key),
                                                                                             },
-                                                                                        },
-                                                                                    };
-                                                                                })}
-                                                                                className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? DIFF_STYLES[difficultyTone(key)].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
-                                                                            >
-                                                                                {shortLabel(key)}
-                                                                            </button>
-                                                                        );
-                                                                    })}
+                                                                                        }))}
+                                                                                        className={`rounded-md px-1 py-1.5 text-[11px] ${selected ? DIFF_STYLES[difficultyTone(key)].check : "bg-[var(--overlay-ink)]/5 text-gray-400 hover:bg-[var(--overlay-ink)]/10"} disabled:cursor-not-allowed disabled:opacity-30`}
+                                                                                    >
+                                                                                        {winter && key === "나메" ? "나메" : shortLabel(key)}
+                                                                                    </button>
+                                                                                );
+                                                                            })}
+                                                                        </div>
+                                                                    ))}
                                                                 </div>
                                                             </div>
                                                         ))}

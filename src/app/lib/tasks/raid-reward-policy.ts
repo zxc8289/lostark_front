@@ -92,6 +92,17 @@ export function getCharacterBoundGold(reward: Pick<RaidGate, "gold" | "boundGold
     return reward.characterBoundGold ?? 0;
 }
 
+// 카드에는 체크 여부와 무관하게 선택한 모든 관문의 예상 순보상을 표시한다.
+export function getRaidCardGold(raidName: string, gates: readonly RaidGate[], mode: RaidGoldMode, buyBonus: boolean) {
+    if (mode === "none" || !isRaidGoldEligible(raidName)) return null;
+    if (mode === "character-bound" && gates.some(gate => gate.characterBoundGold === undefined)) return "확인 중";
+    const total = gates.reduce((sum, gate) => {
+        const income = getNetGateGold(raidName, gate, mode, buyBonus);
+        return sum + income.gold + income.boundGold;
+    }, 0);
+    return total > 0 ? total.toLocaleString("ko-KR") + "g" : null;
+}
+
 export function getNetGateGold(
     raidName: string,
     gate: RaidGate,

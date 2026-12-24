@@ -5,7 +5,7 @@ import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates"
 
 import RaidPriority from "@/app/components/tasks/RaidPriority";
 
-import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
     import {
         useEffect,
@@ -431,18 +431,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                 }
             }
 
-            const totalGold = selectedGoldRaids.has(raidName) ? gatesDef.reduce((sum, gate) => {
-                if (!p.gates?.includes(gate.index)) return sum;
-                const income = getNetGateGold(raidName, gate, options?.goldMode ?? "none", !!p.isBonus);
-                return sum + income.gold + income.boundGold;
-            }, 0) : 0;
             const isAssigned = options?.assignedRaids?.has(`${options.ownerId}-${c.name}::${raidName}`);
-
-            const right = (
-                <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">
-                    {totalGold.toLocaleString()}g
-                </span>
-            );
 
             items.push({
                 id: raidName,
@@ -454,7 +443,7 @@ import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGo
                         difficulty={p.difficulty}
                         gateDifficulties={p.gateDifficulties}
                         gates={p.gates}
-                        right={right}
+                        goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", !!p.isBonus) : null}
                         isAssigned={isAssigned}
                         assignedGroups={options?.assignedGroupsByChar?.[c.name]?.[raidName] ?? []}
                         onToggleGate={(gate) => {

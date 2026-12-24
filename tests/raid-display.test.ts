@@ -1,9 +1,79 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { test } from "node:test";
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import RaidModeLabel, { RaidBonusLabel } from "../src/app/components/tasks/RaidModeLabel";
+import TaskCard from "../src/app/components/tasks/TaskCard";
 import { damageBasis, damageRows, damageCuts, formatDamage } from "../src/app/lib/calculators/dps-reference";
 import { winterRewards, type DifficultyKey } from "../src/server/data/raids";
 import { MATERIAL_ICONS, raidMaterials } from "../src/app/lib/calculators/bonus-materials";
+import { getSelectedRaidGates, getSelectionLabel, withGateDifficulty } from "../src/app/lib/tasks/raid-gates";
+import { computeRaidSummaryForRoster } from "../src/app/lib/tasks/raid-utils";
+import { getRaidCardGold } from "../src/app/lib/tasks/raid-reward-policy";
+
+test("표와 카드의 관문 아이콘은 더보기와 같은 크기이며 테마별 모드 색과 바탕색을 사용한다", () => {
+    for (const table of [true, false]) {
+        const bonus = renderToStaticMarkup(createElement(RaidBonusLabel, { table }));
+        const frame = bonus.match(/^<span class="(.+?) -top-/)?.[1];
+        assert.ok(frame?.includes("size-[12px] sm:size-[14px] rounded-full border border-gray-500/60"));
+        const badge = (difficulty: DifficultyKey, gateIndex: number, raidName = "벨가르딘") =>
+            renderToStaticMarkup(createElement(RaidModeLabel, { raidName, table, gateIndex, difficulty }));
+        for (const difficulty of ["노말", "동료 하드", "동료 마스터", "하드", "마스터", "나메"] as const) {
+            const companion = difficulty === "노말" || difficulty.startsWith("동료 ");
+            for (const gate of [1, 2]) {
+                const icon = badge(difficulty, gate);
+                assert.ok(icon.startsWith(`<span class="${frame} -bottom-[3px] sm:-bottom-1"`));
+                assert.match(icon, /<svg .*fill="none".*stroke="currentColor".*stroke-width="2"/);
+                assert.doesNotMatch(icon, /shadow|outline-/);
+                assert.ok(icon.includes(table ? "var(--surface-111217)" : "var(--surface-222429)"));
+                assert.match(icon, /size-\[9px\] sm:size-\[10px\]/);
+                assert.ok(icon.includes(companion ? "color:var(--raid-mode-companion)" : "color:var(--raid-mode-party)"));
+                assert.ok(icon.includes(`aria-label="${gate}관문 ${companion ? "동료" : "파티"}"`));
+                assert.match(icon, companion ? /lucide-bot/ : /lucide-users-round/);
+            }
+        }
+        assert.equal(badge("하드", 2, "카멘"), "");
+        assert.equal(badge("싱글", 1), "");
+    }
+});
+
+test("관문 모드를 양방향으로 교차해도 체크와 거골·귀속 골드를 관문별로 유지한다", () => {
+    const raid = "벨가르딘";
+    const character = { name: "테스트", server: "루페온", itemLevelNum: 1765 };
+    const initial = { enabled: true, difficulty: "마스터" as const, gates: [1], isGold: true };
+    for (const index of [1, 2]) {
+        const mixed = withGateDifficulty(raid, initial, index, "동료 마스터");
+        const restored = JSON.parse(JSON.stringify(mixed));
+        assert.deepEqual(restored.gates, [1]);
+        const gates = getSelectedRaidGates(raid, restored);
+        assert.deepEqual(gates.map(g => g.difficulty), index === 1 ? ["동료 마스터", "마스터"] : ["마스터", "동료 마스터"]);
+        const card = renderToStaticMarkup(createElement(TaskCard, { ...mixed, kind: "그림자", raidName: raid, isBonus: true }));
+        assert.deepEqual(card.match(/lucide-(bot|users-round)/g), index === 1
+            ? ["lucide-bot", "lucide-users-round"] : ["lucide-users-round", "lucide-bot"]);
+        assert.equal(card.match(/aria-pressed="true"/g)?.length, 1);
+        const summary = computeRaidSummaryForRoster([character], { 테스트: { raids: { [raid]: restored } } });
+        assert.deepEqual([summary.totalGold, summary.totalBoundGold], index === 1 ? [27900, 34100] : [18600, 43400]);
+        assert.deepEqual([summary.totalRemainingGold, summary.totalRemainingBoundGold], index === 1 ? [27900, 9300] : [0, 37200]);
+        assert.equal(getRaidCardGold(raid, gates, "standard", true), "42,160g");
+        assert.deepEqual(withGateDifficulty(raid, mixed, index, "마스터"), { ...initial, gateDifficulties: {} });
+    }
+});
+
+test("숙제 카드에는 짧은 난이도와 전 관문 예상 순골드를 표시한다", () => {
+    const name = "벨가르딘";
+    const selection = { difficulty: "나메" } as const;
+    assert.equal(getSelectionLabel(name, selection, "compact"), "나메");
+    assert.equal(getSelectionLabel(name, selection), "파티 나이트메어");
+    assert.equal(getSelectionLabel(name, { difficulty: "동료 하드" }, "compact"), "하드");
+    assert.equal(getSelectionLabel(name, { ...selection, gateDifficulties: { 1: "마스터" } }, "compact"), "1관 마스터 · 2관 나메");
+    const gates = getSelectedRaidGates(name, selection);
+    assert.equal(getRaidCardGold(name, gates, "standard", false), "75,000g");
+    assert.equal(getRaidCardGold(name, gates, "standard", true), "51,000g");
+    assert.equal(getRaidCardGold(name, gates, "none", false), null);
+    const bound = gates.map(gate => ({ ...gate, characterBoundGold: 15000 }));
+    assert.equal(getRaidCardGold(name, bound, "character-bound", false), "30,000g");
+});
 
 test("카제로스 기존 기준과 4인 레이드 체력 기준을 구분한다", () => {
     const kazeros = damageRows("카제로스", "1막").하드![0];

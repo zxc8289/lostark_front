@@ -1,7 +1,7 @@
 "use client";
 import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
 
-import { getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
+import { getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
 import { getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -655,6 +655,8 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     const prefs = effectivePrefsByChar[c.name];
     if (!prefs) return [];
 
+    const selectedGoldRaids = getSelectedGoldRaids(prefs);
+    const goldMode = getRaidGoldMode(!!safeGoldDesignatedByChar[c.name], designationCounts[c.name] ?? 0);
     const baseRaidNames = [...new Set([...(prefs.order ?? []), ...Object.keys(prefs.raids ?? {})])];
     const raidNames = prefs.order ? baseRaidNames : [...baseRaidNames].sort((a, b) => getRaidBaseLevel(b) - getRaidBaseLevel(a));
     const items: TaskItem[] = [];
@@ -677,23 +679,13 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         }
       }
 
-      const goldMode = getRaidGoldMode(!!safeGoldDesignatedByChar[c.name], designationCounts[c.name] ?? 0);
-      const totalGold = getSelectedGoldRaids(prefs).has(raidName)
-        ? getSelectedRaidGates(raidName, p).reduce((sum, gate) => {
-          if (!p.gates?.includes(gate.index)) return sum;
-          const income = getNetGateGold(raidName, gate, goldMode, !!p.isBonus);
-          return sum + income.gold + income.boundGold;
-        }, 0)
-        : 0;
-
-      const right = <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">{goldMode === "character-bound" && getSelectedGoldRaids(prefs).has(raidName) && diff.gates.some(g => g.characterBoundGold === undefined) ? "확인 중" : totalGold.toLocaleString() + "g"}</span>;
-
       items.push({
         id: raidName,
         element: (
           <TaskCard
             key={`${c.name}-${raidName}-${p.difficulty}`}
-            kind={info.kind} raidName={raidName} difficulty={p.difficulty} gateDifficulties={p.gateDifficulties} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates} right={right}
+            kind={info.kind} raidName={raidName} difficulty={p.difficulty} gateDifficulties={p.gateDifficulties} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates}
+            goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, diff.gates, goldMode, !!p.isBonus) : null}
             assignedGroups={partyAssignments[c.name]?.[raidName] ?? []}
             onToggleGate={(gate) => {
               const allGateIdx = (diff.gates ?? []).map((g: any) => g.index);

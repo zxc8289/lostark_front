@@ -5,7 +5,7 @@ import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates"
 
 import RaidPriority from "@/app/components/tasks/RaidPriority";
 
-import { resolveGoldDesignations, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
 import {
     useEffect,
@@ -320,17 +320,6 @@ function buildTasksForCharacter(
             }
         }
 
-        const totalGold = selectedGoldRaids.has(raidName) ? gatesDef.reduce((sum, gate) => {
-            if (!p.gates?.includes(gate.index)) return sum;
-            const income = getNetGateGold(raidName, gate, options?.goldMode ?? "none", !!p.isBonus);
-            return sum + income.gold + income.boundGold;
-        }, 0) : 0;
-
-        const right = (
-            <span className="text-xs px-2 py-1 rounded bg-yellow-500/10 text-yellow-300 border border-yellow-300/20">
-                {options?.goldMode === "character-bound" && selectedGoldRaids.has(raidName) && gatesDef.some(gate => gate.characterBoundGold === undefined) ? "확인 중" : totalGold.toLocaleString() + "g"}
-            </span>
-        );
         const isAssigned = options?.assignedRaids?.has(`${options.ownerId}-${c.name}::${raidName}`);
 
         items.push({
@@ -344,7 +333,7 @@ function buildTasksForCharacter(
                     gateDifficulties={p.gateDifficulties}
                     gates={p.gates}
                     isBonus={p.isBonus && isRaidBonusAvailable(raidName)}
-                    right={right}
+                    goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", !!p.isBonus) : null}
                     isAssigned={isAssigned}
                     assignedGroups={options?.assignedGroupsByChar?.[c.name]?.[raidName] ?? []}
                     onToggleGate={(gate) => {

@@ -6,7 +6,8 @@ import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useMemo, useState, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
-import { raidInformation } from "@/server/data/raids";
+import { raidDifficultyLabel, raidInformation } from "@/server/data/raids";
+import RaidModeLabel, { RaidBonusLabel } from "./RaidModeLabel";
 import { getGateDifficulty, getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
 import { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
 import { RosterCharacter } from "../AddAccount";
@@ -234,10 +235,11 @@ function SortableCharacterRow({
                                             const isChecked = checkedSet.has(g);
                                             const gateDifficulty = getGateDifficulty(p, g);
                                             const diffStyle = gateStyles[difficultyTone(gateDifficulty)];
+                                            const gateLabel = `${g}관문 ${raidDifficultyLabel(raidId, gateDifficulty)}`;
                                             return (
                                                 <button
-                                                    key={g} type="button" title={`${g}관문 ${gateDifficulty}`} aria-pressed={isChecked}
-                                                    data-difficulty={gateDifficulty}
+                                                    key={g} type="button" title={gateLabel} aria-label={gateLabel} aria-pressed={isChecked}
+                                                    data-difficulty={difficultyTone(gateDifficulty)}
                                                     onClick={() => onToggleGate(char.name, raidId, g, Array.from(checkedSet), allGates)}
                                                     className={[
                                                         GATE_BTN_BASE, "raid-gate-button", "relative", "hover:scale-[1.1]",
@@ -245,7 +247,8 @@ function SortableCharacterRow({
                                                     ].join(" ")}
                                                 >
                                                     {isChecked ? <svg viewBox="0 0 20 20" className="h-3 w-3 sm:h-4 sm:w-4" fill="none" stroke="currentColor" strokeWidth={2}><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg> : g}
-                                                    {isBonus && <span className="absolute -top-[3px] -right-[3px] sm:-top-1 sm:-right-1 flex items-center justify-center w-[12px] h-[12px] sm:w-[14px] sm:h-[14px] bg-[var(--surface-111217)] text-gray-300 text-[10px] sm:text-[12px] font-medium leading-none rounded-full border border-gray-500/60 z-10"><span className="relative bottom-[0.5px]">+</span></span>}
+                                                    {isBonus && <RaidBonusLabel table />}
+                                                    <RaidModeLabel raidName={raidId} difficulty={gateDifficulty} gateIndex={g} table />
                                                 </button>
                                             );
                                         })}

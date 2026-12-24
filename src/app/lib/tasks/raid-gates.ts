@@ -28,6 +28,22 @@ export function getGateDifficulty(selection: RaidDifficultySelection, gate: numb
     return selection.gateDifficulties?.[gate] ?? selection.difficulty;
 }
 
+// 첫 관문을 기본값으로 저장하고, 다른 관문은 실제 선택이 다를 때만 따로 저장한다.
+export function withGateDifficulty<T extends RaidDifficultySelection>(
+    raidName: string, selection: T, gate: number, key: DifficultyKey,
+): Omit<T, "difficulty" | "gateDifficulties"> & RaidDifficultySelection {
+    const indices = getRaidGateIndices(raidName);
+    if (!indices.includes(gate)) return selection;
+    const pick = (index: number) => index === gate ? key : getGateDifficulty(selection, index);
+    const difficulty = pick(indices[0]);
+    const gateDifficulties: GateDifficulties = {};
+    for (const index of indices) {
+        const selected = pick(index);
+        if (selected !== difficulty) gateDifficulties[index] = selected;
+    }
+    return { ...selection, difficulty, gateDifficulties };
+}
+
 export function getRaidGateIndices(raidName: string): number[] {
     const info = raidInformation[raidName];
     if (!info) return [];
@@ -95,11 +111,11 @@ export function getSelectionSignature(raidName: string, selection: RaidDifficult
     return getSelectedRaidGates(raidName, selection).map(gate => `${gate.index}:${gate.difficulty}`).join("|");
 }
 
-export function getSelectionLabel(raidName: string, selection: RaidDifficultySelection): string {
+export function getSelectionLabel(raidName: string, selection: RaidDifficultySelection, format: "full" | "compact" = "full"): string {
     const gates = getSelectedRaidGates(raidName, selection);
     const labels = gates.map(gate => gate.difficulty);
-    const display = (difficulty: DifficultyKey) => raidDifficultyLabel(raidName, difficulty);
-    if (new Set(labels).size <= 1) return display(labels[0] ?? selection.difficulty);
+    const display = (difficulty: DifficultyKey) => format === "compact" ? difficulty.replace(/^동료 /, "") : raidDifficultyLabel(raidName, difficulty);
+    if (new Set(labels.map(display)).size <= 1) return display(labels[0] ?? selection.difficulty);
     return gates.map((gate, index) => `${gate.index}관 ${display(labels[index])}`).join(" · ");
 }
 

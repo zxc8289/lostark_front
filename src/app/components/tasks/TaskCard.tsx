@@ -1,9 +1,9 @@
 "use client";
 import { difficultyTone, masterStyle } from "@/app/lib/tasks/raid-display";
-import { isRaidGoldEligible } from "@/app/lib/tasks/raid-reward-policy";
 
 import React, { useMemo } from "react";
-import { type DifficultyKey, type RaidKind } from "@/server/data/raids";
+import { raidDifficultyLabel, type DifficultyKey, type RaidKind } from "@/server/data/raids";
+import RaidModeLabel, { RaidBonusLabel } from "./RaidModeLabel";
 import PartyAssignmentLabel from "./PartyAssignmentLabel";
 import { getGateDifficulty, getSelectedRaidGates, getSelectionLabel, type GateDifficulties } from "@/app/lib/tasks/raid-gates";
 import type { PartyRaidAssignment } from "@/app/lib/tasks/party-assignments";
@@ -16,7 +16,7 @@ type Props = {
     gates: number[];
     allGates?: number[];
     isBonus?: boolean;
-    right?: React.ReactNode;
+    goldLabel?: string | null;
     onToggleGate?: (gate: number, nextChecked: boolean) => void;
     disabled?: boolean;
     isAssigned?: boolean; // 🔥 편성 여부 상태 추가
@@ -24,7 +24,7 @@ type Props = {
 };
 
 const DIFF = {
-    하드: { badge: "bg-[#FF5252]/10 text-[#FF5252] border border-none", check: "bg-[#ff5a5a] text-white", hover: "hover:bg-[#FF5252] hover:text-white" },
+    하드: { badge: "bg-[#FF5252]/10 text-[#FF5252] border border-none", check: "bg-[#FF5252] text-white", hover: "hover:bg-[#FF5252] hover:text-white" },
     노말: { badge: "bg-[#5B69FF]/10 text-[#5B69FF] border border-none", check: "bg-[#5B69FF] text-white", hover: "hover:bg-[#5B69FF] hover:text-white" },
     마스터: masterStyle,
     나메: { badge: "bg-[#6D28D9]/20 text-[#D6BCFA] border border-none", check: "bg-[#6D28D9] text-white", hover: "hover:bg-[#6D28D9] hover:text-white" },
@@ -46,25 +46,30 @@ export default function TaskCard({
     gateDifficulties,
     gates,
     allGates,
-    right,
+    goldLabel,
     isBonus,
     onToggleGate,
     disabled,
     assignedGroups = [],
 }: Props) {
-    const diffStyle = DIFF[difficultyTone(difficulty)];
+    const badgeTone = difficultyTone(getGateDifficulty({ difficulty, gateDifficulties }, 1));
+    const diffStyle = DIFF[badgeTone];
     const title = formatTitle(kind, raidName);
 
-    const displayDifficulty = useMemo(() => {
-        return getSelectionLabel(raidName, { difficulty, gateDifficulties });
+    const { fullLabel, shortLabel, selectedGates } = useMemo(() => {
+        const selection = { difficulty, gateDifficulties };
+        return {
+            fullLabel: getSelectionLabel(raidName, selection),
+            shortLabel: getSelectionLabel(raidName, selection, "compact"),
+            selectedGates: getSelectedRaidGates(raidName, selection),
+        };
     }, [raidName, difficulty, gateDifficulties]);
 
     const all = useMemo(() => {
         if (allGates?.length) return [...allGates].sort((a, b) => a - b);
-        const selectedGates = getSelectedRaidGates(raidName, { difficulty, gateDifficulties });
         if (selectedGates.length) return selectedGates.map((g) => g.index);
         return [...new Set(gates)].sort((a, b) => a - b);
-    }, [allGates, raidName, difficulty, gateDifficulties, gates]);
+    }, [allGates, selectedGates, gates]);
 
     const checked = useMemo(() => new Set(gates), [gates]);
 
@@ -80,8 +85,8 @@ export default function TaskCard({
 
                 <div className="mt-1 flex items-center gap-2 min-w-0 h-[24px]">
                     <div className="task-card-title text-base truncate">{title}</div>
-                    <span title={displayDifficulty} data-difficulty={difficulty} className={`task-card-difficulty max-w-[180px] shrink-0 truncate text-[11px] px-2 py-0.5 rounded-sm ${diffStyle.badge}`}>
-                        {displayDifficulty}
+                    <span title={fullLabel} data-difficulty={badgeTone} className={`task-card-difficulty max-w-[180px] shrink-0 truncate text-[11px] px-2 py-0.5 rounded-sm ${diffStyle.badge}`}>
+                        {shortLabel}
                     </span>
                 </div>
             </div>
@@ -93,14 +98,16 @@ export default function TaskCard({
                         const isChecked = checked.has(g);
                         const gateDifficulty = getGateDifficulty({ difficulty, gateDifficulties }, g);
                         const gateStyle = DIFF[difficultyTone(gateDifficulty)];
+                        const gateLabel = `${g}관문 ${raidDifficultyLabel(raidName, gateDifficulty)}`;
                         const base = "relative inline-grid h-7 w-7 place-items-center rounded-full border text-xs transition";
                         return (
                             <button
                                 key={g}
                                 type="button"
-                                title={`${g}관문 ${gateDifficulty}`}
+                                title={gateLabel}
+                                aria-label={gateLabel}
                                 aria-pressed={isChecked}
-                                data-difficulty={gateDifficulty}
+                                data-difficulty={difficultyTone(gateDifficulty)}
                                 disabled={disabled || !onToggleGate}
                                 onClick={() => onToggleGate?.(g, !isChecked)}
                                 className={[
@@ -120,17 +127,20 @@ export default function TaskCard({
                                 ) : (
                                     g
                                 )}
-                                {isBonus && (
-                                    <span className="absolute -top-[3px] -right-[3px] sm:-top-1 sm:-right-1 flex items-center justify-center w-[12px] h-[12px] sm:w-[14px] sm:h-[14px] bg-[var(--surface-222429)] text-gray-300 text-[10px] sm:text-[12px] font-medium leading-none rounded-full border border-gray-500/60 z-10">
-                                        <span className="relative bottom-[0.5px]">+</span>
-                                    </span>
-                                )}
+                                {isBonus && <RaidBonusLabel />}
+                                <RaidModeLabel raidName={raidName} difficulty={gateDifficulty} gateIndex={g} />
                             </button>
                         );
                     })}
                 </div>
 
-                {right && isRaidGoldEligible(raidName) && <div className="absolute top-full right-0 mt-[-2px] pointer-events-none">{right}</div>}
+                {goldLabel && (
+                    <div className="absolute top-full right-0 mt-1 pointer-events-none">
+                        <span className="task-card-gold text-yellow-500/90 text-[10px] whitespace-nowrap">
+                            {goldLabel}
+                        </span>
+                    </div>
+                )}
             </div>
         </div>
     );
