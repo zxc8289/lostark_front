@@ -10,7 +10,8 @@ export type CraftRecipe = {
 };
 
 const FUSION = "루멘테르 융화 재료";
-export const FARM_FUSION = FUSION + " (귀속)";
+const FARM_SUFFIX = " (귀속)";
+export const FARM_FUSION = FUSION + FARM_SUFFIX;
 export const CRYSTAL = "생명의 결정";
 export const FARM_CRYSTAL = "생명의 결정(귀속)";
 
@@ -22,7 +23,7 @@ const RECIPES: Record<string, { cost: number; fee: number }> = {
 
 export const CRAFT_OUTPUTS = Object.keys(RECIPES);
 export const CRAFT_MARKET_ITEMS = [...CRAFT_OUTPUTS, CRYSTAL].map(name => ({name}));
-export const CRAFT_NAMES = [...CRAFT_OUTPUTS, FARM_FUSION];
+export const CRAFT_NAMES = [...CRAFT_OUTPUTS, ...CRAFT_OUTPUTS.map(name => name + FARM_SUFFIX)];
 
 export const DEFAULT_SETTINGS = {
     saleFeeRate: "5",
@@ -47,8 +48,8 @@ export function normalizeSettings(value: unknown): CraftSettings {
 }
 
 export function winterRecipe(input: Record<string, string>, name = FUSION): CraftRecipe {
-    const bound = name === FARM_FUSION;
-    const outputItem = bound ? FUSION : name;
+    const bound = name.endsWith(FARM_SUFFIX);
+    const outputItem = bound ? name.slice(0, -FARM_SUFFIX.length) : name;
     const base = RECIPES[outputItem];
     const amount = (key: string, fallback: number) => {
         const value = Number(input[name + key] ?? fallback);

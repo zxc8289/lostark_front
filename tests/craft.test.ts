@@ -11,10 +11,10 @@ const settings = normalizeSettings({
 });
 const prices = { [CRAFT_OUTPUTS[0]]: "185", [CRYSTAL]: "8.85" };
 
-test("stronghold costs and duration match the four workshop screens", () => {
+test("stronghold costs and duration match all six workshop screens", () => {
     const rows = CRAFT_NAMES.map(name => calculateCraft(winterRecipe({}, name), prices, settings));
-    assert.deepEqual(rows.map(r => r.recipe.materials[0].quantity), [120, 300, 900, 120]);
-    assert.deepEqual(rows.map(r => r.craftGold), [447, 516, 1548, 447]);
+    assert.deepEqual(rows.map(r => r.recipe.materials[0].quantity), [120, 300, 900, 120, 300, 900]);
+    assert.deepEqual(rows.map(r => r.craftGold), [447, 516, 1548, 447, 516, 1548]);
     assert.ok(rows.every(r => r.activity === 336 && r.recipe.outputCount === 10));
     assert.equal(craftEffects(settings).seconds, 4005);
     assert.equal(craftEffects(DEFAULT_SETTINGS).seconds, 4500);
@@ -22,6 +22,21 @@ test("stronghold costs and duration match the four workshop screens", () => {
     assert.equal(rows[0].craftCost, 1509);
     assert.equal(rows[0].batchProfit, rows[0].saleProfit! * 29);
     assert.equal(rows[0].hourlyProfit, rows[0].saleProfit! * 3600 / 4005);
+});
+
+test("farm cores use their own tradable counterpart for savings and never count as sales", () => {
+    for (const [name, quantity] of [["장신구 마력핵", 300], ["보구 마력핵", 900]] as const) {
+        const farmName = name + " (귀속)";
+        assert.ok(CRAFT_NAMES.includes(farmName));
+        const recipe = winterRecipe({ [name + "cost"]: "1" }, farmName);
+        assert.equal(recipe.outputItem, name);
+        assert.deepEqual(recipe.materials, [{ name: FARM_CRYSTAL, quantity }]);
+        const row = calculateCraft(recipe, { [name]: "400", [FARM_CRYSTAL]: "2" }, settings);
+        assert.equal(row.canCalculate, true);
+        assert.equal(row.saleProfit, null);
+        assert.equal(row.materialCost, quantity * 2);
+        assert.equal(row.directProfit, 400 * row.expectedOutputCount - row.craftCost);
+    }
 });
 
 test("success bonus scales the chosen base rate, previous settings remain valid", () => {
