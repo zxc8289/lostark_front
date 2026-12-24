@@ -18,7 +18,7 @@ const steps = [
   { icon: Search, title: "캐릭터 등록", body: "내 숙제에서 대표 캐릭터로 원정대를 불러오세요. 처음이라면 샘플 원정대로 먼저 체험할 수 있습니다.", href: "/my-tasks", label: "내 숙제" },
   { icon: ListChecks, title: "관문별 완료 체크", body: "캐릭터별 레이드·난이도·골드 획득 여부를 정하고, 클리어한 관문만 체크하세요. 일부 관문만 끝났다면 나머지는 미완료로 남깁니다.", href: "/my-tasks", label: "숙제 기록" },
   { icon: UsersRound, title: "파티 진행도 공유", body: "파티 숙제를 만들고 초대 코드를 공유하세요. 함께 갈 캐릭터와 난이도를 맞추고, 클리어 후 진행도를 갱신합니다.", href: "/party-tasks", label: "파티 숙제" },
-  { icon: Calculator, title: "보상과 지출 계산", body: "주간 골드로 수익을 계획하고, 더보기와 경매 계산기로 지출을 비교하세요. 거래 가능 골드와 귀속 골드는 나눠 확인합니다.", href: "/calculator/weekly-gold", label: "주간 골드 계산" },
+  { icon: Calculator, title: "보상과 지출 계산", body: "주간 골드로 수익을 계획하고, 더보기와 경매 계산기로 지출을 비교하세요. 거골과 귀속 골드는 나눠 확인합니다.", href: "/calculator/weekly-gold", label: "주간 골드 계산" },
 ];
 
 export default function GuidePage() {

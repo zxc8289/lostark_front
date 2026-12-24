@@ -137,7 +137,7 @@ export default function WeeklyIncomeTab() {
         <div className="space-y-4">
             <section className="grid grid-cols-1 sm:grid-cols-2 xl:grid-cols-4 gap-3">
                 <SummaryCard label="총 주간 수익" value={`${formatGold(summary.totalGold)} G`} valueClassName="text-white" />
-                <SummaryCard label="거래 가능 골드" value={`${formatGold(summary.gold)} G`} valueClassName="text-indigo-200" />
+                <SummaryCard label="거골" value={`${formatGold(summary.gold)} G`} valueClassName="text-indigo-200" />
                 <SummaryCard label="귀속 골드" suffix={incomeRows.some(row => row.raids.some(raid => raid.missingReward)) ? "일부 확인 중" : undefined} value={`${formatGold(summary.boundGold)} G`} valueClassName="text-blue-200" />
                 <SummaryCard
                     label="계산 대상"
@@ -161,7 +161,7 @@ export default function WeeklyIncomeTab() {
                             <tr>
                                 <th className="px-5 py-3">캐릭터</th>
                                 <th className="px-5 py-3">레이드</th>
-                                <th className="px-5 py-3">거래 가능</th>
+                                <th className="px-5 py-3">거골</th>
                                 <th className="px-5 py-3">귀속</th>
                                 <th className="px-5 py-3">합계</th>
                             </tr>

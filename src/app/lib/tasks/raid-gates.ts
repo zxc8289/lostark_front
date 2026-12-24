@@ -106,7 +106,7 @@ export function getSelectionLabel(raidName: string, selection: RaidDifficultySel
 export const RAID_SORT_OPTIONS = [
     { value: "latest", label: "최신순" },
     { value: "gold", label: "골드순" },
-    { value: "trade", label: "거래 골드순" },
+    { value: "trade", label: "거골순" },
 ] as const;
 export type RaidSortMode = typeof RAID_SORT_OPTIONS[number]["value"];
 

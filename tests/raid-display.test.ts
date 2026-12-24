@@ -14,12 +14,25 @@ test("카제로스 기존 기준과 4인 레이드 체력 기준을 구분한다
     assert.deepEqual(damageCuts("벨가르딘"), { strongCut: 15, bleedCut: 20 });
     const rows = damageRows("그림자", "세르카");
     assert.equal(rows.나메![0].hp, 3_192_315_474_225 / 1e8);
-    assert.equal(damageBasis("그림자", rows.나메![1]), 38000);
-    assert.deepEqual(rows.나메![1].range, [11400, 15200]);
+    assert.equal(damageBasis("그림자", rows.나메![1]), 3_797_965_595_082 / 1e8);
+    assert.deepEqual(rows.나메![1].range.map(formatDamage), ["1조 1,393.9억", "1조 5,191.86억"]);
     assert.equal(rows["동료 하드"]![0].hp, 5000);
     assert.equal(rows.하드![0].hp, 15000);
     assert.equal(rows["동료 마스터"]![0].hp, 0);
     assert.equal(damageRows("어비스 던전", "지평의 성당").나메, undefined);
+});
+
+test("그림자 레이드 관문별 체력과 컷을 동료·파티 간에 공유하지 않는다", () => {
+    const serka = damageRows("그림자", "세르카");
+    assert.deepEqual(serka.마스터!.map(row => row.hp), [14852.35640443, 17670.21360458]);
+    assert.deepEqual(serka.마스터![0].range.map(formatDamage), ["4,455.71억", "5,940.94억"]);
+    assert.deepEqual(serka["동료 마스터"]!.map(row => row.hp), [0, 0]);
+    const bell = damageRows("그림자", "벨가르딘");
+    assert.deepEqual(bell.하드!.map(row => row.hp), [17966.02325518, 19797.07460876]);
+    assert.deepEqual(bell.하드![1].range.map(formatDamage), ["2,969.56억", "3,959.41억"]);
+    assert.deepEqual(bell["동료 하드"]!.map(row => row.hp), [0, 3886.81542749]);
+    assert.equal(damageBasis("그림자", bell["동료 하드"]![1]), 3886.81542749);
+    assert.deepEqual(bell.마스터!.map(row => row.hp), [0, 0]);
 });
 
 test("피해량은 1만 억부터 조와 억으로 나눠 표시한다", () => {

@@ -238,7 +238,7 @@ export default function WeeklyGoldCalculatorPage() {
                             주간 레이드 수익 계산기
                         </h1>
                         <p className="max-w-3xl break-keep text-sm leading-relaxed text-gray-400">
-                            캐릭터별 아이템 레벨과 레이드 {raidRewardPolicy.maxGoldRaids}개를 기준으로 이번 주 거래 가능 골드, 귀속 골드,
+                            캐릭터별 아이템 레벨과 레이드 {raidRewardPolicy.maxGoldRaids}개를 기준으로 이번 주 거골, 귀속 골드,
                             전체 레이드 수익을 간단하게 계산합니다.
                         </p>
                     </div>
@@ -333,7 +333,7 @@ export default function WeeklyGoldCalculatorPage() {
                             <ol className="space-y-2 break-keep text-[13px] leading-relaxed text-gray-400">
                                 <li>1. 캐릭터명으로 원정대를 불러옵니다.</li>
                                 <li>2. 장착 레벨과 전투력 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
-                                <li>3. 거래 가능 골드와 귀속 골드를 나누어 합산합니다.</li>
+                                <li>3. 거골과 귀속 골드를 나누어 합산합니다.</li>
                                 <li>4. 6캐릭 제한을 켜면 상위 6명을 지정하고 이후 캐릭터는 귀속 골드만 계산합니다.</li>
                             </ol>
                         </HelpDisclosure>
@@ -407,7 +407,7 @@ export default function WeeklyGoldCalculatorPage() {
                                 tone="text-white"
                             />
                             <SummaryCard
-                                label="거래 가능 골드"
+                                label="거골"
                                 value={`${formatGold(result.gold)} G`}
                                 tone="text-indigo-200"
                             />
@@ -438,7 +438,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         <tr>
                                             <th className="px-5 py-3">캐릭터</th>
                                             <th className="px-5 py-3">레이드</th>
-                                            <th className="px-5 py-3">거래 가능</th>
+                                            <th className="px-5 py-3">거골</th>
                                             <th className="px-5 py-3">귀속</th>
                                             <th className="px-5 py-3">합계</th>
                                         </tr>

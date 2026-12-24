@@ -20,7 +20,7 @@ export default function ManualRewards({characters, limited}: {characters: Row[];
     return <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5 text-sm">
         <h2 className="text-lg font-bold">주간 보상 직접 계산</h2>
         <div className="flex flex-wrap gap-4 font-bold text-indigo-200">
-            <span>거래 가능 {sum("gold").toLocaleString()} G</span><span>귀속 {sum("bound").toLocaleString()} G</span>
+            <span>거골 {sum("gold").toLocaleString()} G</span><span>귀속 {sum("bound").toLocaleString()} G</span>
             <span>합계 {(sum("gold") + sum("bound")).toLocaleString()} G</span>
         </div>
         {rows.map(row => <fieldset key={row.id} className="space-y-2 border-t border-gray-700 pt-3">
@@ -39,7 +39,7 @@ export default function ManualRewards({characters, limited}: {characters: Row[];
                     {(["gold","bound"] as const).map(key => <input key={key} inputMode="numeric"
                         className="min-w-0 rounded bg-[var(--surface-0f1014)] p-2 text-right disabled:opacity-40"
                         disabled={!entry.raid || (key === "gold" && row.mode !== "standard")}
-                        aria-label={row.name + (slot+1) + key} placeholder={key === "gold" ? "거래 가능" : "귀속"}
+                        aria-label={row.name + (slot+1) + key} placeholder={key === "gold" ? "거골" : "귀속"}
                         value={key === "gold" && row.mode !== "standard" ? "" : entry[key] ?? ""}
                         onChange={event => update({...entry, [key]: event.target.value.replace(/\D/g,"")})}/>)}
                 </div>;

@@ -25,7 +25,7 @@ function RewardList({ gold, boundGold, cost, materials = {} }: {
     materials?: Record<string, number>;
 }) {
     const entries = cost === undefined
-        ? [["거래 가능 골드", gold ?? 0, "text-yellow-400"], ["귀속 골드", boundGold ?? 0, "text-[#7C88FF]"]] as const
+        ? [["거골", gold ?? 0, "text-yellow-400"], ["귀속 골드", boundGold ?? 0, "text-[#7C88FF]"]] as const
         : [["더보기 골드", cost, "text-[#FF8585]"]] as const;
     return (
         <div className="flex flex-wrap gap-2">
@@ -215,7 +215,7 @@ export default function RaidInfoPage() {
                             <ol className="space-y-2 text-[13px] leading-relaxed text-gray-400 break-keep">
                                 <li>1. 왼쪽에서 레이드 카테고리를 선택합니다.</li>
                                 <li>2. 난이도와 레이드를 선택합니다.</li>
-                                <li>3. 상단에서 입장 레벨과 골드 보상을 확인합니다.</li>
+                                <li>3. 상단에서 입장 조건과 골드 보상을 확인합니다.</li>
                                 <li>4. 표에서 관문별 골드와 더보기 비용을 비교합니다.</li>
                                 <li>5. 총합 행에서 전체 보상량을 한 번에 확인합니다.</li>
                             </ol>
@@ -247,17 +247,25 @@ export default function RaidInfoPage() {
                                 </div>
                             </div>
 
-                            <div className="flex items-center gap-6 text-right ml-auto sm:ml-0 self-end sm:self-auto flex-wrap justify-end">
-                                <div>
-                                    <div className="text-xs text-gray-500">입장 레벨</div>
-                                    <div className="text-gray-200 font-medium text-lg">
-                                        {currentDiffData?.entryCombatPower && <span className="text-sm">전투력 {currentDiffData.entryCombatPower} · </span>}{currentDiffData?.level} <span className="text-xs">Lv</span>
+                            <div className="flex items-center gap-x-4 sm:gap-x-6 gap-y-3 text-right ml-auto sm:ml-0 self-end sm:self-auto flex-wrap justify-end">
+                                <dl className="flex basis-full sm:basis-auto justify-end gap-4 sm:gap-6 whitespace-nowrap">
+                                    {!!currentDiffData?.entryCombatPower && (
+                                        <div>
+                                            <dt className="text-xs text-gray-500">전투력</dt>
+                                            <dd className="text-gray-200 font-medium text-lg">{currentDiffData.entryCombatPower}</dd>
+                                        </div>
+                                    )}
+                                    <div>
+                                        <dt className="text-xs text-gray-500">입장 레벨</dt>
+                                        <dd className="text-gray-200 font-medium text-lg">
+                                            {currentDiffData?.level} <span className="text-xs">Lv</span>
+                                        </dd>
                                     </div>
-                                </div>
+                                </dl>
 
                                 {hasGoldReward && currentDiffData && (
                                     <div>
-                                        <div className="text-xs text-gray-500">거래 가능 골드</div>
+                                        <div className="text-xs text-gray-500">거골</div>
                                         <div className="text-yellow-400 font-bold text-lg flex items-center justify-end gap-1">
                                             <Coins className="w-4 h-4 text-yellow-500" />
                                             {currentDiffData.gold.toLocaleString()}
@@ -409,7 +417,7 @@ export default function RaidInfoPage() {
                             <HelpDisclosure title="보상표 읽는 방법">
                                 <div className="space-y-3">
                                     <p>클리어 보상은 기본 보상이며, 더보기 보상은 골드를 추가로 사용해 받는 재료입니다. 총합 행은 선택한 난이도의 전체 관문을 합산합니다.</p>
-                                    <p>귀속 골드는 거래 가능 골드와 나눠 확인하세요. 실제 사용처와 더보기 할인은 게임 내 표시를 기준으로 판단합니다.</p>
+                                    <p>귀속 골드는 거골과 나눠 확인하세요. 실제 사용처와 더보기 할인은 게임 내 표시를 기준으로 판단합니다.</p>
                                 </div>
                             </HelpDisclosure>
                             <ToolMethodNote tool="raid" className="" />

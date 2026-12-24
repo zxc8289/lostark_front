@@ -19,6 +19,16 @@ export default function TodaySchedule() {
     const current = !pending && !error && schedule?.targetDate === selectedDate ? schedule : null;
     const gameToday = getGameDateString(nowTime);
     const previousToday = useRef(gameToday);
+    const scheduleRef = useRef<HTMLDivElement>(null);
+
+    useEffect(() => {
+        const closeOutside = (event: PointerEvent) => {
+            const card = scheduleRef.current?.querySelector<HTMLDetailsElement>("details[open]");
+            if (card && event.target instanceof Node && !card.contains(event.target)) card.open = false;
+        };
+        document.addEventListener("pointerdown", closeOutside);
+        return () => document.removeEventListener("pointerdown", closeOutside);
+    }, []);
 
     const isToday = (targetDateStr: string) => {
         return targetDateStr === getGameDateString(nowTime);
@@ -151,12 +161,18 @@ export default function TodaySchedule() {
             </div>
             {pending ? <div className="h-28 animate-pulse rounded-xl bg-[var(--overlay-ink)]/5" /> : selectedDate < PART_TWO_DATE
                 ? <p className="py-6 text-center text-sm text-gray-400">12월 23일부터 정규 일정을 제공합니다.</p>
-                : <div className="grid items-start gap-3 md:grid-cols-3">
+                : <div ref={scheduleRef} className="grid items-start gap-3 md:grid-cols-3"
+                    onKeyDown={event => {
+                        if (event.key !== "Escape") return;
+                        const card = event.currentTarget.querySelector<HTMLDetailsElement>("details[open]");
+                        if (card) card.open = false;
+                    }}>
                     {cards.map(({ title, times, icon: Icon, color, tint, subtitle, hint, names, detail }) => {
                         const next = getNextTime(times);
                         const remaining = getTimeLeftStr(next);
-                        return <details key={title} className="group overflow-hidden rounded-xl border border-[var(--overlay-ink)]/10 bg-[var(--surface-1a1d24)] transition-colors hover:border-[var(--overlay-ink)]/25">
-                            <summary className="relative cursor-pointer list-none overflow-hidden p-4 [&::-webkit-details-marker]:hidden"
+                        return <details key={title} name="game-schedule"
+                            className="group relative rounded-xl open:z-30 open:rounded-b-none border border-[var(--overlay-ink)]/10 bg-[var(--surface-1a1d24)] transition-colors hover:border-[var(--overlay-ink)]/25 open:border-[var(--overlay-ink)]/25">
+                            <summary className="relative cursor-pointer list-none overflow-hidden rounded-[inherit] p-4 [&::-webkit-details-marker]:hidden"
                                 style={{ background: `radial-gradient(ellipse at 95% 85%, ${tint}29, transparent 72%)` }}>
                                 <Icon aria-hidden size={106} strokeWidth={1.1} color={tint}
                                     className="pointer-events-none absolute -bottom-5 -right-2 -rotate-12 opacity-[0.14] transition-transform group-open:scale-110" />
@@ -176,7 +192,7 @@ export default function TodaySchedule() {
                                 </span>
                                 <span className="relative mt-1 block text-xs text-gray-400">{subtitle}</span>
                             </summary>
-                            <div className="space-y-3 border-t border-[var(--overlay-ink)]/5 p-4 text-xs leading-relaxed text-gray-400">
+                            <div className="absolute -inset-x-px top-full max-h-[min(60dvh,28rem)] space-y-3 overflow-y-auto rounded-b-xl border border-[var(--overlay-ink)]/25 border-t-[var(--overlay-ink)]/5 bg-[var(--surface-1a1d24)] p-4 text-xs leading-relaxed text-gray-400 shadow-xl">
                                 <p>{detail}</p>
                                 {names.length > 0 && <p className="break-keep text-gray-300">{names.join(" · ")}</p>}
                                 {times.length > 0 && <div className="grid grid-cols-4 gap-1.5 tabular-nums sm:grid-cols-6 md:grid-cols-4 lg:grid-cols-6">

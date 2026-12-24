@@ -13,7 +13,7 @@ export default function DataEvidencePanel() {
       <summary className="cursor-pointer px-4 py-3 text-gray-200">전체 레이드·난이도별 보상과 자료 출처 ({raids.length}개)</summary>
       <div className="overflow-x-auto"><table className="w-full min-w-[700px] text-left text-xs">
         <caption className="p-4 text-left text-gray-500">기본 보상 · 골드 수령 가능 여부, 무료 더보기와 할인은 별도 확인</caption>
-        <thead className="bg-[var(--overlay-ink)]/5 text-gray-200"><tr>{["레이드 / 난이도", "입장·관문", "거래 가능", "귀속", "더보기", "보상 출처"].map(h=><th className="px-4 py-3 font-medium" key={h}>{h}</th>)}</tr></thead>
+        <thead className="bg-[var(--overlay-ink)]/5 text-gray-200"><tr>{["레이드 / 난이도", "입장·관문", "거골", "귀속", "더보기", "보상 출처"].map(h=><th className="px-4 py-3 font-medium" key={h}>{h}</th>)}</tr></thead>
         <tbody>{raids.map(({name,difficulty,data,evidence})=><tr className="border-t border-[var(--overlay-ink)]/5" key={`${name}-${difficulty}`}><th scope="row" className="px-4 py-3 font-medium text-gray-300">{name} / {raidDifficultyLabel(name, difficulty)}</th><td className="px-4 py-3">{data.level}{data.entryCombatPower ? " · 전투력 " + data.entryCombatPower : ""} / {data.gates.length}관문<br />{evidence.rulesMatch ? "공식 규칙 대조" : "사이트 저장값"}</td><td className="px-4 py-3">{data.gold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.boundGold.toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.gates.reduce((sum,g)=>sum+g.bonusCost,0).toLocaleString("ko-KR")} G</td><td className="px-4 py-3">{data.gold + data.boundGold > 0 ? evidence.rewardSource : "골드 없음"}</td></tr>)}</tbody>
       </table></div>
     </details>
