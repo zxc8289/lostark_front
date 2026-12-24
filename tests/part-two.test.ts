@@ -149,7 +149,7 @@ test("gem tiers, independent recipes and exact per-unit market matching", () => 
     assert.equal(WINTER_GEM_RECIPES.find(r => r.target === GEM_NAMES[10])?.quantity,3);
     const input = {[CRAFT_OUTPUTS[1]+"output"]:"20"};
     assert.equal(winterRecipe(input, CRAFT_OUTPUTS[1]).outputCount,20);
-    assert.equal(winterRecipe(input).outputCount,0);
+    assert.equal(winterRecipe(input).outputCount,10);
     const items = [{Name:"생명의 결정", BundleCount:100, CurrentMinPrice:234}];
     assert.equal(unitPrice(items, "생명의 결정"),2.34);
     assert.equal(unitPrice(items, "생명의 결정(귀속)"),null);

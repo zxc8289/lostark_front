@@ -1,6 +1,10 @@
 "use client";
 
-import { CRAFT_OUTPUTS, CRAFT_MARKET_ITEMS, winterRecipe, type CraftRecipe } from "@/app/lib/calculators/craft-recipes";
+import {
+    CRAFT_OUTPUTS, CRAFT_MARKET_ITEMS, CRAFT_NAMES, FARM_CRYSTAL, CRYSTAL,
+    DEFAULT_SETTINGS, normalizeSettings, winterRecipe, craftEffects, calculateCraft,
+    type CraftSettings,
+} from "@/app/lib/calculators/craft-recipes";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { Fragment, useEffect, useMemo, useState, type Dispatch, type SetStateAction } from "react";
 import {
@@ -12,12 +16,6 @@ import {
     RotateCcw,
 } from "lucide-react";
 
-type Settings = {
-    saleFeeRate: string;
-    craftDiscountRate: string;
-    greatSuccessRate: string;
-};
-
 type PriceMap = Record<string, string>;
 
 const PRICE_STORAGE_KEY = "loacheck_craft_prices_part2";
@@ -25,11 +23,20 @@ const SETTINGS_STORAGE_KEY = "loacheck_craft_calculator_settings";
 
 const GROUPS = ["전체", ...CRAFT_OUTPUTS];
 
-const DEFAULT_SETTINGS: Settings = {
-    saleFeeRate: "5",
-    craftDiscountRate: "0",
-    greatSuccessRate: "0",
-};
+const SETTINGS_FIELDS = [
+    ["saleFeeRate", "판매 수수료"],
+    ["craftDiscountRate", "제작 수수료 감소"],
+    ["activityDiscountRate", "활동력 소모 감소"],
+    ["timeDiscountRate", "제작 시간 감소"],
+    ["greatSuccessRate", "기본 대성공 확률"],
+    ["greatSuccessBonus", "대성공 확률 증가"],
+    ["availableActivity", "보유 활동력"],
+] as const;
+
+function formatDuration(seconds: number) {
+    return [Math.floor(seconds / 3600), Math.floor(seconds / 60) % 60, seconds % 60]
+        .map(value => String(value).padStart(2, "0")).join(":");
+}
 
 const parseGold = (value: string) => Number(value.replace(/[^\d.]/g, "")) || 0;
 const formatGold = (value: number, digits = 0) =>
@@ -38,13 +45,13 @@ const formatGold = (value: number, digits = 0) =>
         minimumFractionDigits: 0,
     });
 const formatUnitGold = (value: number) => formatGold(value, value % 1 === 0 ? 0 : 2);
-const formatSignedGold = (value: number) => `${value >= 0 ? "+" : "-"}${formatGold(Math.abs(value))} G`;
+const formatSignedGold = (value: number, digits = 0) => `${value >= 0 ? "+" : "-"}${formatGold(Math.abs(value), digits)} G`;
 const formatRate = (value: number) => `${value >= 0 ? "+" : ""}${value.toFixed(1)}%`;
 
 function normalizePriceMap(value: unknown): PriceMap {
     const source = value as Record<string, string | number> | null;
     return Object.fromEntries(
-        CRAFT_MARKET_ITEMS.map(({ name: itemName }) => {
+        [...CRAFT_MARKET_ITEMS, { name: FARM_CRYSTAL }].map(({ name: itemName }) => {
             const raw = source?.[itemName];
             const price = typeof raw === "number" ? raw : parseGold(String(raw ?? ""));
             return [itemName, price > 0 ? String(Number(price.toFixed(2))) : ""];
@@ -52,24 +59,26 @@ function normalizePriceMap(value: unknown): PriceMap {
     );
 }
 
-function normalizeSettings(value: unknown): Settings {
-    const source = value as Partial<Settings> | null;
-    return {
-        saleFeeRate: String(source?.saleFeeRate ?? DEFAULT_SETTINGS.saleFeeRate),
-        craftDiscountRate: String(source?.craftDiscountRate ?? DEFAULT_SETTINGS.craftDiscountRate),
-        greatSuccessRate: String(source?.greatSuccessRate ?? DEFAULT_SETTINGS.greatSuccessRate),
-    };
+function recommendationFor(row: ReturnType<typeof calculateCraft>) {
+    if (!row.canCalculate) return { label: "입력 필요", detail: "제작식·시세 확인", tone: "bg-amber-500/10 text-amber-300" };
+    if (row.saleProfit !== null && row.saleProfit > 0) {
+        return { label: "판매 이득", detail: "수수료 차감 후", tone: "bg-indigo-500/10 text-indigo-200" };
+    }
+    if (row.directProfit >= 0) {
+        return { label: "직접 사용", detail: row.recipe.bound ? "귀속" : "구매 대비 절약", tone: "bg-emerald-500/10 text-emerald-300" };
+    }
+    return { label: "제작 비추천", detail: "구매가 유리", tone: "bg-red-500/10 text-red-300" };
 }
 
 export default function CraftCalculatorPage() {
     const [formula, setFormula] = useState<Record<string, string>>({});
     const [prices, setPrices] = useState<PriceMap>(() => normalizePriceMap(null));
-    const [settings, setSettings] = useState<Settings>(DEFAULT_SETTINGS);
+    const [settings, setSettings] = useState<CraftSettings>(DEFAULT_SETTINGS);
     const [selectedGroup, setSelectedGroup] = useState<(typeof GROUPS)[number]>("전체");
     const [loaded, setLoaded] = useState(false);
     const [isFetchingPrices, setIsFetchingPrices] = useState(false);
     const [priceStatus, setPriceStatus] = useState<string | null>(null);
-    const [, setUpdatedAt] = useState<string | null>(null);
+    const [marketPrices, setMarketPrices] = useState<PriceMap>({});
     const [expandedRecipeId, setExpandedRecipeId] = useState<string | null>(null);
 
     useEffect(() => {
@@ -90,7 +99,7 @@ export default function CraftCalculatorPage() {
 
         try {
             localStorage.setItem("loacheck_craft_formula_part2", JSON.stringify(formula));
-        localStorage.setItem(PRICE_STORAGE_KEY, JSON.stringify(prices));
+            localStorage.setItem(PRICE_STORAGE_KEY, JSON.stringify(prices));
             localStorage.setItem(SETTINGS_STORAGE_KEY, JSON.stringify(settings));
         } catch { }
     }, [prices, settings, loaded, formula]);
@@ -110,8 +119,8 @@ export default function CraftCalculatorPage() {
             const nextPrices = normalizePriceMap(data?.prices);
 
             setPrices((prev) => ({ ...prev, ...Object.fromEntries(Object.entries(nextPrices).filter(([, value]) => !!value)) }));
-            setUpdatedAt(data?.updatedAt ?? new Date().toISOString());
-            setPriceStatus(Object.values(nextPrices).every(Boolean) ? "시세를 불러왔습니다." : "확인되지 않은 단가는 직접 입력하세요.");
+            setMarketPrices(nextPrices);
+            setPriceStatus(CRAFT_MARKET_ITEMS.every(({ name }) => nextPrices[name]) ? "시세를 불러왔습니다." : "확인되지 않은 단가는 직접 입력하세요.");
         } catch (error) {
             console.error(error);
             setPriceStatus("시세를 불러오지 못했습니다. 판매가와 재료 시세를 직접 수정할 수 있습니다.");
@@ -125,89 +134,30 @@ export default function CraftCalculatorPage() {
         fetchCraftPrices();
     }, [loaded]);
 
-    const rows = useMemo(() => {
-        const saleFeeRate = Math.min(100, Math.max(0, parseGold(settings.saleFeeRate)));
-        const craftDiscountRate = Math.min(100, Math.max(0, parseGold(settings.craftDiscountRate)));
-        const greatSuccessRate = Math.min(100, Math.max(0, parseGold(settings.greatSuccessRate)));
+    const { seconds, successRate } = craftEffects(settings);
+    const allRows = useMemo(() => CRAFT_NAMES.map(name => {
+        const recipe = winterRecipe(formula, name);
+        const row = calculateCraft(recipe, prices, settings, parseGold(formula[name + "extra"] ?? ""));
+        return { ...row, recommendation: recommendationFor(row) };
+    }), [prices, settings, formula]);
 
-        return CRAFT_OUTPUTS.map(name => winterRecipe(formula, name)).map((recipe) => {
-            const unitPrice = parseGold(prices[recipe.outputItem] ?? "");
-            const hasOutputPrice = unitPrice > 0;
-            const hasMaterialPrices = recipe.materials.every((material) => parseGold(prices[material.name] ?? "") > 0);
-            const canCalculate = hasOutputPrice && hasMaterialPrices && recipe.outputCount > 0 && recipe.materials[0].quantity > 0 && !!formula[recipe.name + "fee"] && recipe.activity > 0;
-            const materialCost = parseGold(formula[recipe.name + "extra"] ?? "") + recipe.materials.reduce(
-                (sum, material) => sum + parseGold(prices[material.name] ?? "") * material.quantity,
-                0
-            );
-            const craftGold = recipe.baseCraftGold * (1 - craftDiscountRate / 100);
-            const craftCost = materialCost + craftGold;
-            const expectedOutputCount = recipe.outputCount * (1 + greatSuccessRate / 100);
-            const grossValue = unitPrice * expectedOutputCount;
-            const saleValue = grossValue * (1 - saleFeeRate / 100);
-            const directProfit = grossValue - craftCost;
-            const saleProfit = saleValue - craftCost;
-            const costRate = craftCost > 0 ? (saleProfit / craftCost) * 100 : 0;
-            const activityProfit = recipe.activity > 0 ? saleProfit / recipe.activity : 0;
-            const bestMode = directProfit >= saleProfit ? "direct" : "sale";
-            const bestProfit = Math.max(directProfit, saleProfit);
-            const recommendation =
-                !canCalculate
-                    ? {
-                        label: "제작 정보 필요",
-                        detail: "수량·활동력·제작비·시세 확인",
-                        tone: "bg-amber-500/10 text-amber-300",
-                    }
-                    : bestProfit < 0
-                    ? {
-                        label: "제작 비추천",
-                        detail: `${formatSignedGold(bestProfit)} 손해`,
-                        tone: "bg-red-500/10 text-red-300",
-                    }
-                    : bestMode === "direct"
-                        ? {
-                            label: "직접사용 추천",
-                            detail: `판매보다 ${formatSignedGold(directProfit - saleProfit)}`,
-                            tone: "bg-emerald-500/10 text-emerald-300",
-                        }
-                        : {
-                            label: "판매 추천",
-                            detail: `직접사용보다 ${formatSignedGold(saleProfit - directProfit)}`,
-                            tone: "bg-indigo-500/10 text-indigo-200",
-                        };
-
-            return {
-                recipe,
-                canCalculate,
-                unitPrice,
-                materialCost,
-                craftGold,
-                craftCost,
-                expectedOutputCount,
-                directProfit,
-                saleProfit,
-                costRate,
-                activityProfit,
-                recommendation,
-            };
-        })
-            .filter((row) => selectedGroup === "전체" || row.recipe.group === selectedGroup)
-            .sort((a, b) => b.saleProfit - a.saleProfit);
-    }, [prices, selectedGroup, settings, formula]);
-
-    const bestSaleRow = rows.find((row) => row.canCalculate && row.saleProfit >= 0) ?? rows.find((row) => row.canCalculate) ?? rows[0];
-    const profitableCount = rows.filter((row) => row.canCalculate && row.saleProfit >= 0).length;
-    const directRecommendCount = rows.filter((row) => row.recommendation.label === "직접사용 추천").length;
-    const saleRecommendCount = rows.filter((row) => row.recommendation.label === "판매 추천").length;
+    const rows = allRows
+        .filter(row => selectedGroup === "전체" || row.recipe.outputItem === selectedGroup)
+        .sort((a, b) => Number(a.recipe.bound) - Number(b.recipe.bound)
+            || Number(b.canCalculate) - Number(a.canCalculate) || (b.saleProfit ?? 0) - (a.saleProfit ?? 0));
+    const saleRows = rows.filter(row => row.canCalculate && !row.recipe.bound);
+    const bestSaleRow = saleRows[0];
+    const directCount = rows.filter(row => row.canCalculate && row.directProfit > 0).length;
+    const profitableCount = saleRows.filter(row => (row.saleProfit ?? 0) > 0).length;
     const toggleRecipeMaterials = (recipeId: string) => {
         setExpandedRecipeId((prev) => (prev === recipeId ? null : recipeId));
     };
     const reset = () => {
         setFormula({});
-        setPrices(normalizePriceMap(null));
+        setPrices(normalizePriceMap(marketPrices));
         setSettings(DEFAULT_SETTINGS);
         setSelectedGroup("전체");
         setPriceStatus(null);
-        setUpdatedAt(null);
         setExpandedRecipeId(null);
     };
 
@@ -240,24 +190,23 @@ export default function CraftCalculatorPage() {
                                 </h2>
                             </div>
                             <div className="space-y-5 p-5">
-                                <NumberInput
-                                    label="판매 수수료"
-                                    value={settings.saleFeeRate}
-                                    suffix="%"
-                                    onChange={(value) => setSettings((prev) => ({ ...prev, saleFeeRate: value }))}
-                                />
-                                <NumberInput
-                                    label="제작 수수료 감소"
-                                    value={settings.craftDiscountRate}
-                                    suffix="%"
-                                    onChange={(value) => setSettings((prev) => ({ ...prev, craftDiscountRate: value }))}
-                                />
-                                <NumberInput
-                                    label="대성공 기대값"
-                                    value={settings.greatSuccessRate}
-                                    suffix="%"
-                                    onChange={(value) => setSettings((prev) => ({ ...prev, greatSuccessRate: value }))}
-                                />
+                                {SETTINGS_FIELDS.map(([key, label]) => (
+                                    <NumberInput
+                                        key={key}
+                                        label={label}
+                                        value={settings[key]}
+                                        suffix={key === "availableActivity" ? "점" : "%"}
+                                        onChange={value => setSettings(prev => ({ ...prev, [key]: value }))}
+                                    />
+                                ))}
+                                <div className="space-y-2 text-xs text-gray-400">
+                                    <div className="flex justify-between">적용 대성공 확률
+                                        <strong className="text-indigo-200">{formatGold(successRate, 4)}%</strong>
+                                    </div>
+                                    <div className="flex justify-between">1회 소요 시간
+                                        <strong className="text-white">{formatDuration(seconds)}</strong>
+                                    </div>
+                                </div>
 
                                 <div className="grid grid-cols-2 gap-2">
                                     <button
@@ -302,50 +251,70 @@ export default function CraftCalculatorPage() {
 
                         <HelpDisclosure title="계산 방식">
                             <ol className="space-y-2 break-keep text-[13px] leading-relaxed text-gray-400">
-                                <li>1. 융화 재료와 생활 재료 시세를 자동으로 불러옵니다.</li>
-                                <li>2. 제작비용은 재료비와 제작 수수료를 합산해 계산합니다.</li>
-                                <li>3. 제작 수수료 감소는 기본 제작 골드에만 적용됩니다.</li>
-                                <li>4. 판매 수익은 거래소 수수료를 제외한 값으로 계산합니다.</li>
+                                <li>1. 제작 공방에 표시된 최종 감소율을 입력하세요. 일반 효과와 특수 효과가 이미 합산된 값입니다.</li>
+                                <li>2. 대성공 확률은 기본 확률에 영지 증가율을 곱해 반영합니다. 최종 확률을 직접 입력할 때는 증가율을 0으로 두세요.</li>
+                                <li>3. 기본 제작비와 활동력은 감소 전 수치입니다. 귀속 결정은 직접 입력한 가치만 비용에 포함합니다.</li>
+                                <li>4. 일반 제작은 판매 차익, 귀속 제작은 직접 사용 절약액으로 시간당·활동력당 수익을 계산합니다.</li>
                             </ol>
                         </HelpDisclosure>
                     </aside>
 
                     <main className="min-w-0 space-y-5">
-                    <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5">
-                        <h2 className="font-bold">영지 제작식 · 1회 기준</h2>
-                        <NumberInput label="생명의 결정 단가" suffix="G" value={prices["생명의 결정"] ?? ""}
-                            onChange={value => setPrices(old => ({...old, "생명의 결정": value}))}/>
-                        {CRAFT_OUTPUTS.map(name => <details key={name} open={name === CRAFT_OUTPUTS[0]}>
-                            <summary className="cursor-pointer text-sm font-medium">{name}
-                                {!formula[name + "output"] && <small className="ml-2 text-gray-400">제작식 확인 중 · 직접 입력</small>}
-                            </summary>
-                            <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
-                                {[["output","제작 수량","개"],["cost","생명의 결정","개"],["fee","기본 제작비","G"],["activity","활동력","점"],["extra","추가 재료비","G"]].map(([key,label,suffix]) =>
-                                    <NumberInput key={key} label={label} suffix={suffix} value={formula[name + key] ?? ""}
-                                        onChange={value => setFormula(old => ({...old, [name + key]: value}))}/>)}
-                                <NumberInput label="완성품 단가" suffix="G" value={prices[name] ?? ""}
-                                    onChange={value => setPrices(old => ({...old, [name]: value}))}/>
-                            </div>
-                        </details>)}
-                    </section>
+                        <section className="space-y-4 rounded-xl bg-[var(--surface-16181d)] p-5">
+                            <h2 className="font-bold">영지 제작식 · 1회 기준</h2>
+                            <NumberInput label="생명의 결정 단가" suffix="G" value={prices[CRYSTAL] ?? ""}
+                                onChange={value => setPrices(old => ({ ...old, [CRYSTAL]: value }))} />
+                            {allRows.map(({ recipe, activity, craftGold }) => {
+                                const { name, bound } = recipe;
+                                const defaults = winterRecipe({}, name);
+                                const fields = [
+                                    ["output", "제작 수량", "개", defaults.outputCount],
+                                    ["cost", recipe.materials[0].name, "개", defaults.materials[0].quantity],
+                                    ["fee", "기본 제작비", "G", defaults.baseCraftGold],
+                                    ["activity", "기본 활동력", "점", defaults.activity],
+                                    ["extra", "추가 재료비", "G", 0],
+                                ] as const;
+                                const priceKey = bound ? FARM_CRYSTAL : name;
+                                return (
+                                    <details key={name} open={name === CRAFT_OUTPUTS[0]}>
+                                        <summary className="cursor-pointer text-sm font-medium">
+                                            {name}
+                                            <span className="ml-2 inline-block text-xs text-gray-400">
+                                                {formatGold(craftGold)} G · 활동력 {formatGold(activity)}
+                                            </span>
+                                        </summary>
+                                        <div className="mt-3 grid grid-cols-2 gap-3 md:grid-cols-3">
+                                            {fields.map(([key, label, suffix, fallback]) => (
+                                                <NumberInput key={key} label={label} suffix={suffix}
+                                                    value={formula[name + key] ?? String(fallback)}
+                                                    onChange={value => setFormula(old => ({ ...old, [name + key]: value }))} />
+                                            ))}
+                                            <NumberInput label={bound ? "귀속 결정 개당 가치" : "완성품 단가"} suffix="G"
+                                                value={prices[priceKey] ?? ""}
+                                                onChange={value => setPrices(old => ({ ...old, [priceKey]: value }))} />
+                                        </div>
+                                    </details>
+                                );
+                            })}
+                        </section>
                         <section className="grid gap-3 sm:grid-cols-2 xl:grid-cols-3">
                             <SummaryCard
-                                label="직접사용 추천"
-                                value={`${directRecommendCount}개`}
+                                label="직접 사용 이득"
+                                value={`${directCount}개`}
                                 subText={`${rows.length}개 중`}
                                 tone="text-white"
                             />
                             <SummaryCard
-                                label="판매 추천"
-                                value={`${saleRecommendCount}개`}
-                                subText={`${profitableCount}개 판매 이득`}
+                                label="판매 이득"
+                                value={`${profitableCount}개`}
+                                subText={`거래 가능 ${rows.filter(row => !row.recipe.bound).length}개 중`}
                                 tone="text-indigo-200"
                             />
                             <SummaryCard
                                 label="최고 판매 차익"
-                                value={bestSaleRow ? formatSignedGold(bestSaleRow.saleProfit) : "0 G"}
-                                subText={bestSaleRow?.recipe.name ?? "레시피 없음"}
-                                tone={bestSaleRow?.saleProfit >= 0 ? "text-emerald-300" : "text-red-300"}
+                                value={bestSaleRow ? formatSignedGold(bestSaleRow.saleProfit ?? 0) : "0 G"}
+                                subText={bestSaleRow?.recipe.name ?? "시세 입력 필요"}
+                                tone={(bestSaleRow?.saleProfit ?? 0) >= 0 ? "text-emerald-300" : "text-red-300"}
                             />
                         </section>
 
@@ -364,31 +333,31 @@ export default function CraftCalculatorPage() {
                             <div className="border-b border-[var(--overlay-ink)]/5 px-5 py-4">
                                 <h2 className="text-sm font-bold text-white sm:text-base">제작 수익 비교</h2>
                                 <p className="mt-1 break-keep text-xs text-gray-500">
-                                    제작비용은 생활 재료 시세와 기본 제작 수수료를 기준으로 자동 계산됩니다.
+                                    레시피를 누르면 시간당 수익과 보유 활동력 기준 수익을 볼 수 있습니다.
                                 </p>
                             </div>
-                            <div className="hidden overflow-hidden md:block">
-                                <table className="w-full table-fixed text-center text-[13px] xl:text-sm">
+                            <div className="hidden overflow-x-auto md:block">
+                                <table className="w-full min-w-[740px] table-fixed text-center text-[13px] xl:text-sm">
                                     <colgroup>
-                                        <col style={{ width: "27%" }} />
+                                        <col style={{ width: "23%" }} />
                                         <col style={{ width: "12%" }} />
                                         <col style={{ width: "12%" }} />
                                         <col style={{ width: "10%" }} />
                                         <col style={{ width: "10%" }} />
-                                        <col style={{ width: "8%" }} />
-                                        <col style={{ width: "8%" }} />
+                                        <col style={{ width: "10%" }} />
+                                        <col style={{ width: "10%" }} />
                                         <col style={{ width: "13%" }} />
                                     </colgroup>
                                     <thead className="whitespace-nowrap bg-[var(--surface-0f1014)] text-center text-[11px] uppercase tracking-wider text-gray-500">
                                         <tr>
                                             <th className="px-3 py-3 text-left">레시피</th>
-                                            <th className="px-3 py-3">판매가</th>
-                                            <th className="px-3 py-3">제작비용</th>
-                                            <th className="px-3 py-3">사용</th>
-                                            <th className="px-3 py-3">판매</th>
-                                            <th className="px-3 py-3">수익률</th>
-                                            <th className="px-3 py-3">활동력</th>
-                                            <th className="px-3 py-3">판단</th>
+                                            <th className="px-1 py-3">개당 시세</th>
+                                            <th className="px-1 py-3">제작비용</th>
+                                            <th className="px-1 py-3">사용</th>
+                                            <th className="px-1 py-3">판매</th>
+                                            <th className="px-1 py-3">수익률</th>
+                                            <th className="px-1 py-3">활동력당</th>
+                                            <th className="px-1 py-3">판단</th>
                                         </tr>
                                     </thead>
                                     <tbody className="divide-y divide-[var(--overlay-ink)]/5">
@@ -403,48 +372,50 @@ export default function CraftCalculatorPage() {
                                                     >
                                                         <td className="px-3 py-4 text-left">
                                                             <div className="min-w-0">
-                                                                <div className="truncate font-bold text-white">{row.recipe.name}</div>
-                                                                <div className="mt-1 truncate text-xs text-gray-500">
-                                                                    {row.recipe.outputItem} /{" "}
-                                                                    {row.expectedOutputCount.toFixed(row.expectedOutputCount % 1 ? 1 : 0)}개 / 활동력{" "}
-                                                                    {row.recipe.activity}
+                                                                <div className="break-keep font-bold text-white">{row.recipe.name}</div>
+                                                                <div className="mt-1 break-keep text-xs text-gray-500">
+                                                                    {formatGold(row.expectedOutputCount, 4)}개 · 활동력 {row.activity}
                                                                 </div>
                                                             </div>
                                                         </td>
-                                                        <td className="px-3 py-4" onClick={(event) => event.stopPropagation()}>
-                                                            <InlineGoldInput
-                                                                value={prices[row.recipe.outputItem] ?? ""}
-                                                                onChange={(value) =>
-                                                                    setPrices((prev) => ({ ...prev, [row.recipe.outputItem]: value }))
-                                                                }
-                                                            />
+                                                        <td className="px-1.5 py-4" onClick={(event) => event.stopPropagation()}>
+                                                            {row.recipe.bound ? (
+                                                                <span className="text-sm text-gray-400">{prices[row.recipe.outputItem] || "0"} G</span>
+                                                            ) : (
+                                                                <InlineGoldInput
+                                                                    value={prices[row.recipe.outputItem] ?? ""}
+                                                                    onChange={(value) =>
+                                                                        setPrices((prev) => ({ ...prev, [row.recipe.outputItem]: value }))
+                                                                    }
+                                                                />
+                                                            )}
                                                         </td>
-                                                        <td className="px-3 py-4">
+                                                        <td className="px-1.5 py-4">
                                                             <div
                                                                 className="truncate font-bold text-gray-100"
                                                                 title={`재료 ${formatGold(row.materialCost)} G + 수수료 ${formatGold(row.craftGold)} G`}
                                                             >
-                                                                {row.canCalculate ? `${formatGold(row.craftCost)} G` : "-"}
+                                                                {row.canCalculate ? `${formatGold(row.craftCost)} G` : "0 G"}
                                                             </div>
                                                         </td>
-                                                        <td className={`truncate px-3 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.directProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
-                                                            {row.canCalculate ? formatSignedGold(row.directProfit) : "-"}
+                                                        <td className={`truncate px-1 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.directProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+                                                            {row.canCalculate ? formatSignedGold(row.directProfit) : "0 G"}
                                                         </td>
-                                                        <td className={`truncate px-3 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.saleProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
-                                                            {row.canCalculate ? formatSignedGold(row.saleProfit) : "-"}
+                                                        <td className={`truncate px-1 py-4 font-bold ${!row.canCalculate || row.saleProfit === null ? "text-gray-500" : row.saleProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+                                                            {row.saleProfit === null ? "귀속" : row.canCalculate ? formatSignedGold(row.saleProfit) : "0 G"}
                                                         </td>
-                                                        <td className={`truncate px-3 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.costRate >= 0 ? "text-emerald-300" : "text-red-300"}`}>
-                                                            {row.canCalculate ? formatRate(row.costRate) : "-"}
+                                                        <td className={`truncate px-1 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.costRate >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+                                                            {row.canCalculate ? formatRate(row.costRate) : "0%"}
                                                         </td>
-                                                        <td className={`truncate px-3 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.activityProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
-                                                            {row.canCalculate ? formatSignedGold(row.activityProfit) : "-"}
+                                                        <td className={`truncate px-1 py-4 font-bold ${!row.canCalculate ? "text-gray-500" : row.activityProfit >= 0 ? "text-emerald-300" : "text-red-300"}`}>
+                                                            {row.canCalculate ? formatSignedGold(row.activityProfit, 2) : "0 G"}
                                                         </td>
-                                                        <td className="px-3 py-4">
+                                                        <td className="px-1.5 py-4">
                                                             <div className="flex flex-col items-center gap-1">
                                                                 <span className={`max-w-full truncate rounded-full px-2.5 py-1.5 text-[11px] font-bold xl:text-xs ${row.recommendation.tone}`}>
                                                                     {row.recommendation.label}
                                                                 </span>
-                                                                <span className="max-w-full truncate text-[11px] font-medium text-gray-500">
+                                                                <span className="max-w-full break-keep text-[11px] font-medium text-gray-500">
                                                                     {row.recommendation.detail}
                                                                 </span>
                                                             </div>
@@ -489,9 +460,7 @@ export default function CraftCalculatorPage() {
                                                 <div className="min-w-0">
                                                     <h3 className="break-keep text-sm font-bold text-white">{row.recipe.name}</h3>
                                                     <p className="mt-1 break-keep text-xs text-gray-500">
-                                                        {row.recipe.outputItem} /{" "}
-                                                        {row.expectedOutputCount.toFixed(row.expectedOutputCount % 1 ? 1 : 0)}개 / 활동력{" "}
-                                                        {row.recipe.activity}
+                                                        {formatGold(row.expectedOutputCount, 4)}개 · 활동력 {row.activity}
                                                     </p>
                                                 </div>
                                                 <div className="flex shrink-0 flex-col items-end gap-1">
@@ -515,14 +484,18 @@ export default function CraftCalculatorPage() {
 
                                             <div className="grid grid-cols-2 gap-3">
                                                 <div className="space-y-2">
-                                                    <span className="text-[11px] font-bold text-gray-500">판매가</span>
-                                                    <InlineGoldInput
-                                                        value={prices[row.recipe.outputItem] ?? ""}
-                                                        onChange={(value) =>
-                                                            setPrices((prev) => ({ ...prev, [row.recipe.outputItem]: value }))
-                                                        }
-                                                        fullWidth
-                                                    />
+                                                    <span className="text-[11px] font-bold text-gray-500">{row.recipe.bound ? "구매 대체 단가" : "판매가"}</span>
+                                                    {row.recipe.bound ? (
+                                                        <span className="text-sm text-gray-400">{prices[row.recipe.outputItem] || "0"} G</span>
+                                                    ) : (
+                                                        <InlineGoldInput
+                                                            value={prices[row.recipe.outputItem] ?? ""}
+                                                            onChange={(value) =>
+                                                                setPrices((prev) => ({ ...prev, [row.recipe.outputItem]: value }))
+                                                            }
+                                                            fullWidth
+                                                        />
+                                                    )}
                                                 </div>
                                                 <div className="space-y-2">
                                                     <span className="text-[11px] font-bold text-gray-500">제작비용</span>
@@ -530,7 +503,7 @@ export default function CraftCalculatorPage() {
                                                         className="flex h-10 items-center rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 text-sm font-bold text-gray-100"
                                                         title={`재료 ${formatGold(row.materialCost)} G + 수수료 ${formatGold(row.craftGold)} G`}
                                                     >
-                                                        {row.canCalculate ? `${formatGold(row.craftCost)} G` : "-"}
+                                                        {row.canCalculate ? `${formatGold(row.craftCost)} G` : "0 G"}
                                                     </div>
                                                 </div>
                                             </div>
@@ -538,22 +511,22 @@ export default function CraftCalculatorPage() {
                                             <div className="grid grid-cols-2 gap-2 rounded-lg border border-[var(--overlay-ink)]/5 bg-[var(--surface-0f1014)] p-3">
                                                 <CraftResultValue
                                                     label="직접사용"
-                                                    value={row.canCalculate ? formatSignedGold(row.directProfit) : "-"}
+                                                    value={row.canCalculate ? formatSignedGold(row.directProfit) : "0 G"}
                                                     tone={!row.canCalculate ? "text-gray-500" : row.directProfit >= 0 ? "text-emerald-300" : "text-red-300"}
                                                 />
                                                 <CraftResultValue
                                                     label="판매차익"
-                                                    value={row.canCalculate ? formatSignedGold(row.saleProfit) : "-"}
-                                                    tone={!row.canCalculate ? "text-gray-500" : row.saleProfit >= 0 ? "text-emerald-300" : "text-red-300"}
+                                                    value={row.saleProfit === null ? "귀속" : row.canCalculate ? formatSignedGold(row.saleProfit) : "0 G"}
+                                                    tone={!row.canCalculate || row.saleProfit === null ? "text-gray-500" : row.saleProfit >= 0 ? "text-emerald-300" : "text-red-300"}
                                                 />
                                                 <CraftResultValue
                                                     label="수익률"
-                                                    value={row.canCalculate ? formatRate(row.costRate) : "-"}
+                                                    value={row.canCalculate ? formatRate(row.costRate) : "0%"}
                                                     tone={!row.canCalculate ? "text-gray-500" : row.costRate >= 0 ? "text-emerald-300" : "text-red-300"}
                                                 />
                                                 <CraftResultValue
                                                     label="활동력당"
-                                                    value={row.canCalculate ? formatSignedGold(row.activityProfit) : "-"}
+                                                    value={row.canCalculate ? formatSignedGold(row.activityProfit, 2) : "0 G"}
                                                     tone={!row.canCalculate ? "text-gray-500" : row.activityProfit >= 0 ? "text-emerald-300" : "text-red-300"}
                                                 />
                                             </div>
@@ -575,7 +548,7 @@ export default function CraftCalculatorPage() {
                                 />
                                 <InfoBlock
                                     title="대성공 기대값"
-                                    body="대성공이 발생하면 결과물이 한 번 더 나온다고 가정한 단순 기대값입니다. 실제 게임 조건과 다르면 0으로 두고 계산해도 됩니다."
+                                    body="기본 확률 5%는 조정 가능한 가정값입니다. 증가율 7%를 적용하면 5.35%가 됩니다. 대성공 시 두 배 생산을 가정하며 기본 확률을 0으로 두면 제외됩니다."
                                 />
                             </div>
                         </HelpDisclosure>
@@ -603,7 +576,13 @@ function NumberInput({
             <span className="flex h-10 items-center rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 focus-within:border-indigo-500/50">
                 <input
                     value={value}
-                    onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, ""))}
+                    onChange={event => {
+                        const next = event.target.value.replace(/[^\d.]/g, "");
+                        const integer = suffix === "개" || suffix === "점";
+                        if (!(integer ? /^\d*$/ : /^\d*\.?\d{0,2}$/).test(next)) return;
+                        if (suffix === "%" && Number(next) > 100) return;
+                        onChange(next);
+                    }}
                     inputMode="decimal"
                     className="min-w-0 flex-1 bg-transparent text-sm font-bold text-white outline-none"
                     placeholder="0"
@@ -627,7 +606,10 @@ function InlineGoldInput({
         <label className={`${fullWidth ? "w-full" : "mx-auto max-w-[118px]"} flex h-10 items-center rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0f1014)] px-3 focus-within:border-indigo-500/50`}>
             <input
                 value={value}
-                onChange={(event) => onChange(event.target.value.replace(/[^\d.]/g, ""))}
+                onChange={event => {
+                    const next = event.target.value.replace(/[^\d.]/g, "");
+                    if (/^\d*\.?\d{0,2}$/.test(next)) onChange(next);
+                }}
                 inputMode="decimal"
                 className="min-w-0 flex-1 bg-transparent text-right text-sm font-bold text-white outline-none"
                 placeholder="0"
@@ -643,12 +625,7 @@ function RecipeMaterialEditor({
     setPrices,
     formatGold,
 }: {
-    row: {
-        recipe: CraftRecipe;
-        materialCost: number;
-        craftGold: number;
-        craftCost: number;
-    };
+    row: ReturnType<typeof calculateCraft>;
     prices: PriceMap;
     setPrices: Dispatch<SetStateAction<PriceMap>>;
     formatGold: (value: number, digits?: number) => string;
@@ -659,7 +636,7 @@ function RecipeMaterialEditor({
                 <div>
                     <div className="text-xs font-bold text-gray-300">재료 시세</div>
                     <p className="mt-1 break-keep text-[11px] text-gray-500">
-                        생활 재료 개당 단가입니다. API 시세가 다르면 직접 수정할 수 있습니다.
+                        {row.recipe.bound ? "귀속 결정의 개당 가치를 직접 입력할 수 있습니다." : "생활 재료 개당 단가입니다. API 시세가 다르면 직접 수정할 수 있습니다."}
                     </p>
                 </div>
                 <div className="text-[11px] font-bold text-gray-500">
@@ -689,6 +666,16 @@ function RecipeMaterialEditor({
                         </label>
                     );
                 })}
+                <CraftResultValue
+                    label={row.recipe.bound ? "시간당 절약액" : "시간당 판매 차익"}
+                    value={row.canCalculate ? formatSignedGold(row.hourlyProfit) : "0 G"}
+                    tone={row.hourlyProfit < 0 && row.canCalculate ? "text-red-300" : "text-gray-200"}
+                />
+                <CraftResultValue
+                    label={`보유 활동력 · ${formatGold(row.batches)}회 ${row.recipe.bound ? "절약액" : "판매 차익"}`}
+                    value={row.canCalculate ? formatSignedGold(row.batchProfit) : "0 G"}
+                    tone={row.batchProfit < 0 && row.canCalculate ? "text-red-300" : "text-gray-200"}
+                />
             </div>
         </div>
     );
