@@ -67,20 +67,32 @@ export const RAID_DATA = {
         },
     },
     그림자: {
-        // 관문별 최대 체력을 억 단위로 환산한다. 미확인 관문은 0으로 유지한다.
+        // 동료 노말은 '노말' 키를 사용한다. 관문별 최대 체력은 억 단위로 환산한다.
         세르카: winterRows("세르카", {
-            "동료 하드": [5000, 0],
-            하드: [15000, 0],
+            노말: [97_768_815_902 / 1e8, 126_178_296_407 / 1e8],
+            "동료 하드": [244_930_068_879 / 1e8, 316_094_242_005 / 1e8],
+            "동료 마스터": [544_068_648_077 / 1e8, 702_149_374_217 / 1e8],
+            하드: [652_255_861_101 / 1e8, 775_988_399_593 / 1e8],
             마스터: [1_485_235_640_443 / 1e8, 1_767_021_360_458 / 1e8],
             나메: [3_192_315_474_225 / 1e8, 3_797_965_595_082 / 1e8],
         }),
         벨가르딘: winterRows("벨가르딘", {
-            "동료 하드": [0, 388_681_542_749 / 1e8],
+            노말: [136_359_676_373 / 1e8, 205_832_886_042 / 1e8],
+            "동료 하드": [274_694_350_940 / 1e8, 388_681_542_749 / 1e8],
+            "동료 마스터": [665_980_357_258 / 1e8, 921_407_246_860 / 1e8],
             하드: [1_796_602_325_518 / 1e8, 1_979_707_460_876 / 1e8],
+            마스터: [4_195_221_574_955 / 1e8, 4_622_772_026_024 / 1e8],
+            나메: [8_416_987_875_259 / 1e8, 9_274_840_091_708 / 1e8],
         }),
     },
     "어비스 던전": {
-        "지평의 성당": winterRows("지평의 성당"),
+        "지평의 성당": winterRows("지평의 성당", {
+            노말: [75_758_614_680 / 1e8, 84_739_735_748 / 1e8],
+            "동료 하드": [191_430_476_045 / 1e8, 223_040_475_077 / 1e8],
+            "동료 마스터": [437_618_708_153 / 1e8, 509_931_127_178 / 1e8],
+            하드: [618_000_185_466 / 1e8, 608_534_156_675 / 1e8],
+            마스터: [1_422_673_639_393 / 1e8, 1_434_490_511_863 / 1e8],
+        }),
     },
 } satisfies Record<RaidCategory, Record<string, DifficultyRows>>;
 
@@ -108,8 +120,21 @@ export function damageRows(category: RaidCategory, raid: string): DifficultyRows
     return raids[raid] ?? {};
 }
 
-export function damageBasis(category: RaidCategory, row: GateRow) {
-    return category === "카제로스" ? row.range[1] / 0.2 : row.hp;
+export function damageBasis(raid: string, row: GateRow) {
+    return row.range[1] / (damageCuts(raid).bleedCut / 100);
+}
+
+// 미입력 관문은 내 피해량만 0으로 두고, 전체 지분의 분모에는 포함한다.
+export function totalDamageShare(raid: string, rows: readonly GateRow[], damageByGate: Record<number, number>) {
+    let totalDamage = 0;
+    let totalBasis = 0;
+    for (const row of rows) {
+        const basis = damageBasis(raid, row);
+        if (basis <= 0) return null;
+        totalBasis += basis;
+        totalDamage += Math.max(0, damageByGate[row.gate] ?? 0);
+    }
+    return totalBasis > 0 ? totalDamage / totalBasis * 100 : null;
 }
 
 // 입력과 계산은 억 단위를 유지하고, 출력만 조·억으로 나눈다.

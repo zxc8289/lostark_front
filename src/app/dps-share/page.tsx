@@ -4,11 +4,11 @@ import RaidDifficultyPicker from "@/app/components/RaidDifficultyPicker";
 
 import ToolMethodNote from "@/app/components/ToolMethodNote";
 import HelpDisclosure from "@/app/components/HelpDisclosure";
-import { damageBasis, damageCuts, damageRows, formatDamage, RAID_DATA, type RaidCategory } from "@/app/lib/calculators/dps-reference";
+import { damageBasis, damageCuts, damageRows, formatDamage, RAID_DATA, totalDamageShare, type RaidCategory } from "@/app/lib/calculators/dps-reference";
 
 import { raidDifficultyLabel, type DifficultyKey } from "@/server/data/raids";
 import { difficultyTone, difficultyStyles as DIFF } from "@/app/lib/tasks/raid-display";
-import { useMemo, useState } from "react";
+import { useState } from "react";
 import { Check, BarChart3 } from "lucide-react";
 
 export default function DpsSharePage() {
@@ -31,30 +31,11 @@ export default function DpsSharePage() {
     const { strongCut, bleedCut } = damageCuts(act);
     const rows = byDifficulty[diff] ?? [];
 
-    const { totalHp, totalShare } = useMemo(() => {
-        let incomplete = false;
-        let hpSum = 0;
-        let effectiveTotalDmg = 0;
-        let myDmgSum = 0;
-
-        for (const row of rows) {
-            const key = `${category}-${act}-${diff}-${row.gate}`;
-            const dmg = Number(dmgInput[key] ?? "0") || 0;
-
-            hpSum += row.hp;
-            if (!dmgInput[key]) continue;
-            if (row.hp <= 0) incomplete = true;
-            myDmgSum += Math.max(0, dmg);
-            effectiveTotalDmg += damageBasis(category, row);
-        }
-
-        const share = !incomplete && effectiveTotalDmg > 0 ? (myDmgSum / effectiveTotalDmg) * 100 : null;
-
-        return {
-            totalHp: hpSum,
-            totalShare: share,
-        };
-    }, [category, act, diff, dmgInput, rows]);
+    const inputKey = (gate: number) => `${category}-${act}-${diff}-${gate}`;
+    const damageByGate = Object.fromEntries(rows.map(({ gate }) =>
+        [gate, Math.max(0, Number(dmgInput[inputKey(gate)]) || 0)]));
+    const totalHp = rows.reduce((sum, row) => sum + row.hp, 0);
+    const totalShare = totalDamageShare(act, rows, damageByGate);
 
     return (
         <>
@@ -206,13 +187,13 @@ export default function DpsSharePage() {
                                 <div className="grid gap-4 sm:grid-cols-1 lg:grid-cols-2">
                                     {rows.map((row) => {
                                         const [strong, bleed] = row.range;
-                                        const key = `${category}-${act}-${diff}-${row.gate}`;
+                                        const key = inputKey(row.gate);
                                         const input = dmgInput[key] ?? "";
 
-                                        const effectiveHp = damageBasis(category, row);
+                                        const effectiveHp = damageBasis(act, row);
                                         const sharePercent =
                                             effectiveHp > 0
-                                                ? ((Math.max(0, Number(input)) / effectiveHp) * 100).toFixed(1)
+                                                ? ((damageByGate[row.gate] / effectiveHp) * 100).toFixed(1)
                                                 : "0.0";
 
                                         const shareNumber = Number(sharePercent);
@@ -307,7 +288,7 @@ export default function DpsSharePage() {
                                     <div className="space-y-3">
                                         <p>피해량은 억 단위로 입력하세요. 예를 들어 125억 5천만은 125.5로 입력합니다.</p>
                                         <p>사이트 비교 기준은 8인 레이드 강투 15%·잔혈 20%, 4인 레이드 강투 30%·잔혈 40%입니다.</p>
-                                        <p>전체 지분은 입력한 관문들의 피해량을 합산한 비율입니다. 관문별 결과와 함께 확인하고, 파티 구성과 기믹 수행에 따른 차이를 고려하세요.</p>
+                                        <p>평균 지분은 모든 관문을 합산해 계산합니다. 입력하지 않은 관문의 내 피해량은 0으로 계산합니다.</p>
                                     </div>
                                 </HelpDisclosure>
                                 <ToolMethodNote tool="dps" className="" />

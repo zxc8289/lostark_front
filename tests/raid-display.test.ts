@@ -5,7 +5,7 @@ import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import RaidModeLabel, { RaidBonusLabel } from "../src/app/components/tasks/RaidModeLabel";
 import TaskCard from "../src/app/components/tasks/TaskCard";
-import { damageBasis, damageRows, damageCuts, formatDamage } from "../src/app/lib/calculators/dps-reference";
+import { damageBasis, damageRows, damageCuts, formatDamage, totalDamageShare } from "../src/app/lib/calculators/dps-reference";
 import { winterRewards, type DifficultyKey } from "../src/server/data/raids";
 import { MATERIAL_ICONS, raidMaterials } from "../src/app/lib/calculators/bonus-materials";
 import { getSelectedRaidGates, getSelectionLabel, withGateDifficulty } from "../src/app/lib/tasks/raid-gates";
@@ -75,34 +75,81 @@ test("숙제 카드에는 짧은 난이도와 전 관문 예상 순골드를 표
     assert.equal(getRaidCardGold(name, bound, "character-bound", false), "30,000g");
 });
 
-test("카제로스 기존 기준과 4인 레이드 체력 기준을 구분한다", () => {
+test("모든 레이드에서 잔혈 기준을 4인 40%, 8인 20%로 나눠 역산한다", () => {
     const kazeros = damageRows("카제로스", "1막").하드![0];
-    assert.equal(damageBasis("카제로스", kazeros), 3000);
+    assert.equal(damageBasis("1막", kazeros), 3000);
+    assert.equal(damageBasis("세르카", kazeros), 1500);
+    assert.equal(damageBasis("지평의 성당", kazeros), 1500);
+    assert.equal(damageBasis("벨가르딘", kazeros), 3000);
     assert.deepEqual(kazeros, { gate: 1, hp: 2698, range: [450, 600] });
     assert.deepEqual(damageCuts("세르카"), { strongCut: 30, bleedCut: 40 });
     assert.deepEqual(damageCuts("지평의 성당"), damageCuts("세르카"));
     assert.deepEqual(damageCuts("벨가르딘"), { strongCut: 15, bleedCut: 20 });
     const rows = damageRows("그림자", "세르카");
     assert.equal(rows.나메![0].hp, 3_192_315_474_225 / 1e8);
-    assert.equal(damageBasis("그림자", rows.나메![1]), 3_797_965_595_082 / 1e8);
+    assert.equal(damageBasis("세르카", rows.나메![1]), rows.나메![1].range[1] / 0.4);
     assert.deepEqual(rows.나메![1].range.map(formatDamage), ["1조 1,393.9억", "1조 5,191.86억"]);
-    assert.equal(rows["동료 하드"]![0].hp, 5000);
-    assert.equal(rows.하드![0].hp, 15000);
-    assert.equal(rows["동료 마스터"]![0].hp, 0);
+    assert.deepEqual(rows.하드!.map(row => row.hp), [6522.55861101, 7759.88399593]);
     assert.equal(damageRows("어비스 던전", "지평의 성당").나메, undefined);
+});
+
+test("평균 지분은 비워 둔 관문도 포함하고 잔혈 기준이 누락되면 합산하지 않는다", () => {
+    const rows = damageRows("카제로스", "1막").하드!;
+    // 1관 600 / 0.2 = 3000, 2관 800 / 0.2 = 4000
+    assert.equal(totalDamageShare("1막", rows, { 1: 700 }), 10);
+    assert.equal(totalDamageShare("1막", rows, { 1: 700, 2: 0 }), 10);
+    assert.equal(totalDamageShare("1막", rows, { 1: 300, 2: 1100 }), 20);
+    assert.equal(totalDamageShare("1막", rows, {}), 0);
+    assert.equal(totalDamageShare("세르카", rows, { 2: 700 }), 20);
+    assert.equal(totalDamageShare("세르카", [rows[0], { gate: 2, hp: 0, range: [0, 0] }], { 1: 300 }), null);
 });
 
 test("그림자 레이드 관문별 체력과 컷을 동료·파티 간에 공유하지 않는다", () => {
     const serka = damageRows("그림자", "세르카");
     assert.deepEqual(serka.마스터!.map(row => row.hp), [14852.35640443, 17670.21360458]);
     assert.deepEqual(serka.마스터![0].range.map(formatDamage), ["4,455.71억", "5,940.94억"]);
-    assert.deepEqual(serka["동료 마스터"]!.map(row => row.hp), [0, 0]);
+    assert.deepEqual(serka["동료 마스터"]![0].range.map(formatDamage), ["1,632.21억", "2,176.27억"]);
     const bell = damageRows("그림자", "벨가르딘");
     assert.deepEqual(bell.하드!.map(row => row.hp), [17966.02325518, 19797.07460876]);
     assert.deepEqual(bell.하드![1].range.map(formatDamage), ["2,969.56억", "3,959.41억"]);
-    assert.deepEqual(bell["동료 하드"]!.map(row => row.hp), [0, 3886.81542749]);
-    assert.equal(damageBasis("그림자", bell["동료 하드"]![1]), 3886.81542749);
-    assert.deepEqual(bell.마스터!.map(row => row.hp), [0, 0]);
+    assert.deepEqual(bell["동료 하드"]![1].range.map(formatDamage), ["583.02억", "777.36억"]);
+    assert.equal(damageBasis("벨가르딘", bell["동료 하드"]![1]), bell["동료 하드"]![1].range[1] / 0.2);
+    assert.deepEqual(bell.마스터!.map(row => row.hp), [41952.21574955, 46227.72026024]);
+    assert.deepEqual(bell.나메!.map(row => row.hp), [84169.87875259, 92748.40091708]);
+    assert.deepEqual(bell.나메![0].range.map(formatDamage), ["1조 2,625.48억", "1조 6,833.98억"]);
+});
+
+test("지평의 성당 파티 모드는 하드와 마스터의 관문별 체력과 4인 기준을 유지한다", () => {
+    const raid = "지평의 성당";
+    const rows = damageRows("어비스 던전", raid);
+    assert.deepEqual(rows.하드!.map(row => row.hp), [6180.00185466, 6085.34156675]);
+    assert.deepEqual(rows.마스터!.map(row => row.hp), [14226.73639393, 14344.90511863]);
+    const [first, second] = rows.하드!;
+    assert.equal(totalDamageShare(raid, rows.하드!, { 1: first.range[1], 2: second.range[1] })?.toFixed(1), "40.0");
+});
+
+test("동료 모드 18개 관문의 최대 체력과 강투·잔혈 기준으로 지분을 계산한다", () => {
+    const cases = [
+        ["그림자", "세르카", "노말", 977.68815902, 1261.78296407],
+        ["그림자", "세르카", "동료 하드", 2449.30068879, 3160.94242005],
+        ["그림자", "세르카", "동료 마스터", 5440.68648077, 7021.49374217],
+        ["그림자", "벨가르딘", "노말", 1363.59676373, 2058.32886042],
+        ["그림자", "벨가르딘", "동료 하드", 2746.94350940, 3886.81542749],
+        ["그림자", "벨가르딘", "동료 마스터", 6659.80357258, 9214.07246860],
+        ["어비스 던전", "지평의 성당", "노말", 757.58614680, 847.39735748],
+        ["어비스 던전", "지평의 성당", "동료 하드", 1914.30476045, 2230.40475077],
+        ["어비스 던전", "지평의 성당", "동료 마스터", 4376.18708153, 5099.31127178],
+    ] as const;
+    for (const [category, raid, difficulty, first, second] of cases) {
+        const rows = damageRows(category, raid)[difficulty]!;
+        assert.deepEqual(rows.map(row => row.hp), [first, second], raid + " " + difficulty);
+        const [strong, bleed] = raid === "벨가르딘" ? [15, 20] : [30, 40];
+        for (const row of rows) {
+            assert.deepEqual(row.range, [row.hp * strong / 100, row.hp * bleed / 100]);
+        }
+        const share = totalDamageShare(raid, rows, { 1: first / 4, 2: second / 4 });
+        assert.equal(share?.toFixed(2), "25.00");
+    }
 });
 
 test("피해량은 1만 억부터 조와 억으로 나눠 표시한다", () => {
