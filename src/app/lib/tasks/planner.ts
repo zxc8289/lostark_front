@@ -23,6 +23,15 @@ export type PlannerGroup = Selection & {
 };
 type RaidPref = CharacterTaskPrefs["raids"][string];
 
+// Filter before sorting so companion and solo entry levels never rank a party.
+export const plannerRaidEntries = Object.entries(raidInformation).map(([raidName, info]): [string, typeof info] => [
+    raidName,
+    {
+        ...info,
+        difficulty: Object.fromEntries(Object.entries(info.difficulty).filter(([key]) => isPartyDifficulty(raidName, key))),
+    },
+]).filter(([, info]) => Object.keys(info.difficulty).length > 0);
+
 export function parseCP(value?: number | string) {
     const n = Number(String(value ?? "").replace(/,/g, ""));
     return Number.isFinite(n) && n > 0 ? n : 0;
@@ -76,9 +85,7 @@ export function checkedTask(group: Selection, pref: RaidPref | undefined, gate: 
 }
 
 export function groupWarning(group: PlannerGroup) {
-    if (!validPartySelection(group)) return "난이도 재설정 필요";
-    const rejected = group.slots.filter(c => c && !canEnter(group, c));
-    return rejected.length ? "입장 조건 미달 · " + rejected.map(c => c!.name).join(", ") : "";
+    return validPartySelection(group) ? "" : "난이도 재설정 필요";
 }
 
 export function isAssigned(groups: PlannerGroup[], raidName: string, name: string, exceptId?: string) {

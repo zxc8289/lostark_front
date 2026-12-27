@@ -1,8 +1,11 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import type { Db } from "mongodb";
-import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
-import { buildParties, compositionScore, fillGroup, isSupporter, tracerEffect } from "../src/app/lib/tasks/planner-auto";
+import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerRaidEntries, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
+import { buildParties, buildTaskParties, compositionScore, fillGroup, isSupporter, TRACER_SYNERGY } from "../src/app/lib/tasks/planner-auto";
+import { getSelectionLabel } from "../src/app/lib/tasks/raid-gates";
+import { sortRaidEntriesByPriority } from "../src/app/lib/tasks/raid-utils";
+import { raidInformation } from "../src/server/data/raids";
 import { checkPlannerSave } from "../src/server/planner-save";
 
 const char = (name: string, ownerId = name, className = "소서리스"): PlannerCharacter =>
@@ -22,6 +25,14 @@ test("roster power fallback and mixed gates use the strictest threshold", () => 
     assert.ok(!canEnter(mixed, { ...char("x"), ...plannerStats({itemLevelNum: 1765, combatPower: "6899.99"}, "8000") }));
     assert.ok(!canEnter(mixed, { ...char("x"), combatPower: undefined }));
     assert.ok(!validPartySelection({ ...mixed, gateDifficulties: { 1: "동료 하드" } }));
+});
+
+test("group cards omit entry warnings while new assignments still require eligibility", () => {
+    const underLevel = { ...char("A"), itemLevelNum: 1700 };
+    const draft = { ...group, slots: [underLevel, null, null, null] };
+    assert.equal(groupWarning(draft), "");
+    assert.equal(canEnter(draft, underLevel), false);
+    assert.match(validatePlanner([draft]), /입장 조건 미달/);
 });
 
 test("old parties remain intact but require a valid difficulty for new assignments", () => {
@@ -81,12 +92,60 @@ test("new groups distribute scarce roles and alts before enforcing minimum size"
     assert.equal(buildParties([...six, healer("G"), healer("H")],8,4,strict)[0].filter(Boolean).length, 8);
 });
 
-test("role and synergy lookup uses learned styles and selected tracer effects", () => {
+test("auto setup borrows only the missing number of distinct users for registered tasks", () => {
+    const registered = [char("A"), char("B"), char("C"), healer("D")];
+    const spares = [char("A2", "A"), char("E"), char("E2", "E")];
+    assert.deepEqual(buildTaskParties(registered, spares, 8, 4, relaxed), buildParties(registered, 8, 4, relaxed));
+    const [party] = buildTaskParties(registered, spares, 8, 5, relaxed);
+    const members = party.filter((c): c is PlannerCharacter => !!c);
+    assert.equal(members.length, 5);
+    assert.ok(registered.every(c => members.includes(c)));
+    assert.equal(members.filter(c => c.ownerId === "E").length, 1);
+    assert.deepEqual(buildTaskParties(registered, spares, 8, 6, relaxed), []);
+    assert.deepEqual(buildTaskParties([], spares, 8, 2, relaxed), []);
+    const [limited] = buildTaskParties(registered, [...spares, healer("F")], 8, 5, relaxed);
+    assert.equal(limited.filter(Boolean).length, 5);
+});
+
+test("supplemental characters respect role limits and cannot be reused across groups", () => {
+    const registered = Array.from("ABC", n => char(n));
+    assert.deepEqual(buildTaskParties(registered, [char("D")], 4, 4, strict), []);
+    const alts = registered.map(c => char(c.name + "2", c.ownerId));
+    const pool = [...registered, ...alts];
+    assert.equal(buildTaskParties(pool, [healer("S")], 4, 4, strict).length, 1);
+    const groups = buildTaskParties(pool, [healer("S"), healer("S2", "S")], 4, 4, strict);
+    assert.equal(groups.length, 2);
+    assert.equal(new Set(groups.flat().map(c => c?.name)).size, 8);
+    for (const slots of groups) {
+        assert.equal(new Set(slots.map(c => c?.ownerId)).size, 4);
+        assert.equal(slots[3]?.ownerId, "S");
+    }
+});
+
+test("planner ranks party entries only and keeps homework mode labels intact", () => {
+    const sorted = sortRaidEntriesByPriority(plannerRaidEntries, "recommended", 1715);
+    const names = sorted.map(([name]) => name);
+    assert.ok(names.indexOf("세르카") < names.indexOf("벨가르딘"));
+    assert.ok(names.indexOf("지평의 성당") < names.indexOf("벨가르딘"));
+    for (const [raidName, info] of sorted) {
+        const keys = Object.keys(info.difficulty);
+        assert.ok(keys.length > 0 && keys.length <= 3);
+        assert.ok(keys.every(difficulty => validPartySelection({ raidName, difficulty })));
+    }
+    assert.ok(raidInformation["세르카"].difficulty["동료 하드"]);
+    const mixed = { difficulty: "마스터", gateDifficulties: { 2: "나메" } } as const;
+    assert.equal(getSelectionLabel("벨가르딘", mixed, "planner"), "1관 마스터 · 2관 나이트메어");
+    assert.equal(getSelectionLabel("벨가르딘", mixed), "1관 파티 마스터 · 2관 파티 나이트메어");
+});
+
+test("role and synergy lookup uses learned styles and fixed tracer crit damage", () => {
     assert.equal(isSupporter(healer("A")), true);
     assert.equal(isSupporter({...healer("A"), styleName:"진실된 용맹"}), false);
     assert.equal(isSupporter({...char("x"), jobEngraving:"축복의 오라"}), true);
-    assert.equal(tracerEffect([{Level:10, Tripods:[{IsSelected:false, Tooltip:"치명타 저항 9% 감소"},
-        {IsSelected:true, Tooltip:"자신 및 파티원에게 받는 피해가 <b>6%</b> 증가한다."}]}]), "피증");
+    assert.deepEqual(TRACER_SYNERGY, { type: "치피증", percent: 8 });
+    const tracer = { ...char("T", "T", "트레이서"), synergy: "치적" };
+    assert.ok(compositionScore(tracer, [char("L", "L", "창술사")], strict) < 0);
+    assert.equal(compositionScore(tracer, [char("D", "D", "데빌헌터")], strict), 0);
     assert.ok(compositionScore(char("A","A","블레이드"),[],strict) > 0);
     assert.ok(compositionScore(char("A","A","워로드"),[char("B","B","블레이드")],strict) > 0);
 });

@@ -111,10 +111,18 @@ export function getSelectionSignature(raidName: string, selection: RaidDifficult
     return getSelectedRaidGates(raidName, selection).map(gate => `${gate.index}:${gate.difficulty}`).join("|");
 }
 
-export function getSelectionLabel(raidName: string, selection: RaidDifficultySelection, format: "full" | "compact" = "full"): string {
+export function plannerDifficultyLabel(raidName: string, difficulty: string): string {
+    return raidDifficultyLabel(raidName, difficulty).replace(/^파티 /, "");
+}
+
+export function getSelectionLabel(raidName: string, selection: RaidDifficultySelection, format: "full" | "compact" | "planner" = "full"): string {
     const gates = getSelectedRaidGates(raidName, selection);
     const labels = gates.map(gate => gate.difficulty);
-    const display = (difficulty: DifficultyKey) => format === "compact" ? difficulty.replace(/^동료 /, "") : raidDifficultyLabel(raidName, difficulty);
+    const display = (difficulty: DifficultyKey) => {
+        if (format === "planner") return plannerDifficultyLabel(raidName, difficulty);
+        if (format === "compact") return difficulty.replace(/^동료 /, "");
+        return raidDifficultyLabel(raidName, difficulty);
+    };
     if (new Set(labels.map(display)).size <= 1) return display(labels[0] ?? selection.difficulty);
     return gates.map((gate, index) => `${gate.index}관 ${display(labels[index])}`).join(" · ");
 }

@@ -8,7 +8,7 @@
 | 2026-12-24 | | 아누스의 보물섬 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [당일 플레이 후기](https://www.inven.co.kr/board/lostark/6271/4418276) |
 | 2026-12-25 | 트위스터 섬 | 트위스터 섬 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [09:05 인벤 플레이 후기](https://www.inven.co.kr/board/lostark/6271/4424519), [11:59 에펨코리아 스케줄 언급](https://www.fmkorea.com/10689325442) |
 | 2026-12-26 | 트라이얼 아일랜드 | 트라이얼 아일랜드 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [07:05 인벤 트라이얼 후기](https://www.inven.co.kr/board/lostark/6271/4429028), [07:37 모험 섬 가위바위보 후기](https://www.inven.co.kr/board/lostark/6271/4429087)와 [공식 섬 설명](https://lostark.game.onstove.com/News/Notice/Views/13623) 대조 |
-| 2026-12-27 | 니헬타로프의 그늘 | | 12월 24일 사용자 제공 스케줄 콘텐츠 화면 |
+| 2026-12-27 | 니헬타로프의 그늘 | 니헬타로프의 그늘 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [08:57 섬 이름이 나온 보상 질문](https://www.inven.co.kr/board/lostark/6271/4433820), [11:04 당일 모험 섬 글과 댓글](https://www.inven.co.kr/board/lostark/6271/4434316)에서 수요일과 같은 섬이라는 언급 및 보스 기믹을 [12월 23일 공략](https://www.inven.co.kr/board/lostark/4821/111154)과 대조 |
 
 ## 순환 검증
 

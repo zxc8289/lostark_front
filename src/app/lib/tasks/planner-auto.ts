@@ -1,6 +1,6 @@
 import { parseCP, type PlannerCharacter } from "./planner";
 
-export type AutoOptions = { sort: "synergy" | "cp"; flexible: boolean; tracerSynergy?: string };
+export type AutoOptions = { sort: "synergy" | "cp"; flexible: boolean };
 
 const supportClasses: Record<string, string> = {
     "바드": "진실된 용맹", "홀리나이트": "심판자", "도화가": "회귀", "발키리": "빛의 기사",
@@ -13,19 +13,7 @@ export function isSupporter(char: Pick<PlannerCharacter, "className" | "jobEngra
     return !!attack || ["절실한구원", "축복의오라", "만개", "해방자"].some(s => style.includes(s));
 }
 
-// Use active skill effects when available, retaining the manual override for older rosters.
-export function tracerEffect(skills: { Tooltip?: string; Level?: number; Tripods?: { IsSelected?: boolean; Tooltip?: string }[] }[] | null) {
-    if (!Array.isArray(skills)) return undefined;
-    const text = skills.filter(s => s.Level && s.Level > 1).flatMap(s => {
-        const active = s.Tripods?.filter(t => t.IsSelected).map(t => t.Tooltip).filter(Boolean);
-        return active?.length ? active : [s.Tooltip];
-    }).join(" ").replace(/<[^>]*>/g, "").replace(/\s/g, "");
-    if (/치명타저항.{0,16}감소/.test(text)) return "치적";
-    if (/파티원.{0,15}치명타피해.{0,16}증가/.test(text)) return "치피증";
-    if (/대상.{0,12}방어력.{0,16}감소/.test(text)) return "방깎";
-    if (/파티원.{0,12}받는피해.{0,16}증가/.test(text)) return "피증";
-    if (/파티원.{0,12}공격력.{0,16}증가/.test(text)) return "공증";
-}
+export const TRACER_SYNERGY = { type: "치피증", percent: 8 } as const;
 
 const POSITIONAL_TYPES: Record<string, "BACK_HEAD" | "HIT_MASTER" | "QUASI"> = {
     "디스트로이어(분노의 망치)": "BACK_HEAD", "디스트로이어(중력 수련)": "BACK_HEAD", "슬레이어(포식자)": "BACK_HEAD", "슬레이어(처단자)": "BACK_HEAD",
@@ -59,6 +47,7 @@ export const SYNERGY_MAP: Record<string, string[]> = {
     "배틀마스터": ["치적", "공이속"],
     "인파이터": ["피증", "무력화"],
     "창술사": ["치피증"],
+    "트레이서": [TRACER_SYNERGY.type],
     "브레이커": ["피증"],
     "스트라이커": ["치적", "공속"],
     "데빌헌터": ["치적"],
@@ -84,12 +73,8 @@ export const SYNERGY_MAP: Record<string, string[]> = {
     "가디언나이트": ["피증"]
 };
 
-function synergies(c: PlannerCharacter, options: AutoOptions) {
+function synergies(c: PlannerCharacter) {
     const name = c.className ?? "";
-    if (name === "트레이서") {
-        const effect = options.tracerSynergy || c.synergy;
-        return effect ? [effect] : [];
-    }
     return SYNERGY_MAP[name + "(" + (c.styleName || c.jobEngraving) + ")"] ?? SYNERGY_MAP[name] ?? [];
 }
 
@@ -99,8 +84,8 @@ function position(c: PlannerCharacter) {
 
 // These are composition weights, not a damage forecast.
 export function compositionScore(c: PlannerCharacter, party: PlannerCharacter[], options: AutoOptions) {
-    const effects = new Set(party.flatMap(m => synergies(m, options)));
-    const incoming = synergies(c, options);
+    const effects = new Set(party.flatMap(synergies));
+    const incoming = synergies(c);
     const weight = options.sort === "synergy" ? 1 : 0.4;
     let score = 0;
     for (const effect of incoming) {
@@ -111,7 +96,7 @@ export function compositionScore(c: PlannerCharacter, party: PlannerCharacter[],
     if (incoming.includes("백헤드 피증")) {
         score += 1000 * 5 / 4;
         score += party.filter(m => position(m) !== "HIT_MASTER").length * 3000 * 2 / 5;
-        if (party.some(m => m.className !== c.className && synergies(m, options).includes("백헤드 피증"))) score += 20000;
+        if (party.some(m => m.className !== c.className && synergies(m).includes("백헤드 피증"))) score += 20000;
     }
     if (effects.has("백헤드 피증")) {
         score += ({ BACK_HEAD: 5000, QUASI: 2000, HIT_MASTER: 0 })[position(c)] * 2 / 5;
@@ -211,7 +196,7 @@ function fill<T extends PlannerCharacter>(slots: (T | null)[], pool: T[], quota:
     return slots;
 }
 
-export function fillGroup<T extends PlannerCharacter>(existing: (T | null)[], candidates: T[], options: AutoOptions) {
+export function fillGroup<T extends PlannerCharacter>(existing: (T | null)[], candidates: T[], options: AutoOptions, limit = existing.length) {
     const pool = candidates.filter(c => !existing.some(m => m && (m.ownerId === c.ownerId || m.name === c.name)));
     const empty = existing.filter(c => !c).length;
     let supports = 0;
@@ -219,7 +204,7 @@ export function fillGroup<T extends PlannerCharacter>(existing: (T | null)[], ca
         const team = existing.slice(i, i + 4);
         if (team.includes(null) && !team.some(c => c && isSupporter(c))) supports++;
     }
-    const quota = seats(byOwner(pool), 1, empty, empty - supports, supports, options.flexible);
+    const quota = seats(byOwner(pool), 1, Math.min(empty, limit), empty - supports, supports, options.flexible);
     return fill([...existing], pool, quota, new Set(), options);
 }
 
@@ -271,4 +256,26 @@ export function buildParties<T extends PlannerCharacter>(candidates: T[], size: 
         pool = pool.filter(c => !slots.includes(c));
     }
     return result;
+}
+
+// Keep groups that can run on registered tasks alone. Only supplement leftover tasks up to the minimum.
+export function buildTaskParties<T extends PlannerCharacter>(registered: T[], spares: T[], size: number, minimum: number, options: AutoOptions) {
+    const min = Math.max(1, Math.min(size, Math.floor(minimum) || 1));
+    const groups = buildParties(registered, size, min, options);
+    if (!spares.length) return groups;
+
+    const used = new Set(groups.flat().map(c => c?.name));
+    let pending = registered.filter(c => !used.has(c.name));
+    while (pending.length) {
+        const slots = fillGroup<T>(Array(size).fill(null), pending, options);
+        const count = slots.filter(Boolean).length;
+        if (!count) break;
+        const filled = count >= min ? slots
+            : fillGroup(slots, spares.filter(c => !used.has(c.name)), options, min - count);
+        if (filled.filter(Boolean).length < min) break;
+        groups.push(filled);
+        for (const c of filled) if (c) used.add(c.name);
+        pending = pending.filter(c => !used.has(c.name));
+    }
+    return groups;
 }

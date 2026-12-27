@@ -1,4 +1,4 @@
-import { tracerEffect } from "@/app/lib/tasks/planner-auto";
+import { TRACER_SYNERGY } from "@/app/lib/tasks/planner-auto";
 import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { headers } from "next/headers";
@@ -77,7 +77,7 @@ async function fetchCharacterProfile(charName: string, keys: string[]) {
             combatPower: profile.CombatPower == null ? undefined : String(profile.CombatPower),
             image: profile?.CharacterImage || undefined,
             guild: profile?.GuildName || undefined,
-            synergy: profile.CharacterClassName === "트레이서" ? tracerEffect(data.ArmorySkills) : undefined,
+            synergy: profile.CharacterClassName === "트레이서" ? TRACER_SYNERGY.type : undefined,
             styleName: typeof style === "string" ? style : undefined,
             jobEngraving: [arkPassive?.Title, style].find(v => typeof v === "string" && v.trim()),
         };
