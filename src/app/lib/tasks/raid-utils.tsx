@@ -3,7 +3,7 @@
     import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
     import { getSelectedRaidGates, getSelectionLevel, type RaidSortMode, compareRaidRewards, bestAvailableDifficulty } from "@/app/lib/tasks/raid-gates";
     import type { RosterCharacter } from "@/app/components/AddAccount";
-    import { resolveGoldDesignations, rosterItemLevel, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidGoldEligible, MAX_GOLD_CHARACTERS, raidRewardPolicy } from "./raid-reward-policy";
+    import { groupByServer, isGateBonusSelected, resolveRosterGold, rosterItemLevel, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidGoldEligible, MAX_GOLD_CHARACTERS, raidRewardPolicy } from "./raid-reward-policy";
 
     /* ─────────────────────────────
     * 공통 유틸: 레벨 / 관문 / 요약
@@ -223,7 +223,6 @@
         totalGold: number;
         totalRemainingBoundGold: number; // 🔥 추가
         totalBoundGold: number;
-        pendingBoundGold?: boolean;
     };
 
     /**
@@ -246,16 +245,14 @@
         let goldTotal = 0;
         let boundGoldRemain = 0;
         let boundGoldTotal = 0;
-        let pendingBoundGold = false;
-        const designatedNames = resolveGoldDesignations(fullRoster, goldDesignatedByChar);
+        const rosterGold = resolveRosterGold(fullRoster, goldDesignatedByChar);
 
         for (const char of roster) {
             const prefs = prefsByChar[char.name];
             if (!prefs) continue;
-            const accountCount = designationCounts?.[char.name];
-            const designated = accountCount === undefined
-                ? designatedNames.has(char.name) : !!goldDesignatedByChar?.[char.name];
-            const goldMode = getRaidGoldMode(designated, accountCount ?? designatedNames.size);
+            const count = designationCounts?.[char.name];
+            const goldMode = count === undefined ? rosterGold.modeFor(char.name)
+                : getRaidGoldMode(!!goldDesignatedByChar?.[char.name], count);
             const selectedGoldRaids = getSelectedGoldRaids(prefs);
 
             let hasRemainingForChar = false;
@@ -272,8 +269,7 @@
                 const gates = p.gates ?? [];
                 if (selectedGoldRaids.has(raidName)) {
                     for (const gate of gatesDef) {
-                        if (goldMode === "character-bound" && gate.characterBoundGold === undefined) pendingBoundGold = true;
-                        const income = getNetGateGold(raidName, gate, goldMode, !!p.isBonus);
+                        const income = getNetGateGold(raidName, gate, goldMode, isGateBonusSelected(p, gate.index));
                         goldTotal += income.gold;
                         boundGoldTotal += income.boundGold;
                         if (!gates.includes(gate.index)) {
@@ -307,7 +303,7 @@
             totalRemainingGold: goldRemain,
             totalGold: goldTotal,
             totalRemainingBoundGold: boundGoldRemain,
-            totalBoundGold: boundGoldTotal, pendingBoundGold,
+            totalBoundGold: boundGoldTotal,
         };
     }
 
@@ -363,6 +359,18 @@
         return { ...prev, raids: updatedRaids, order };
     }
 
+    export type RaidSetupOptions = {
+        count: number;
+        sort: RaidSortMode;
+        scope: "primary" | "all";
+    };
+
+    // 최고 레벨이 같으면 원정대 목록에서 먼저 나온 캐릭터의 서버를 사용한다.
+    export function raidSetupServers(roster: readonly RosterCharacter[]) {
+        const groups = groupByServer([...roster].sort((a, b) => rosterItemLevel(b) - rosterItemLevel(a)));
+        return [...groups.values()];
+    }
+
     export type AutoSetupResult = {
         nextPrefsByChar: Record<string, CharacterTaskPrefs>;
         nextVisibleByChar: Record<string, boolean>;
@@ -373,31 +381,28 @@
         roster: RosterCharacter[],
         prevPrefsByChar: Record<string, CharacterTaskPrefs>,
         charCount: number = 6,
-        sortType: RaidSortMode = "trade"
+        sortType: RaidSortMode = "trade",
+        scope: RaidSetupOptions["scope"] = "primary",
     ): AutoSetupResult {
-        if (!roster.length) {
-            return {
-                nextPrefsByChar: { ...prevPrefsByChar },
-                nextVisibleByChar: {},
-                nextGoldByChar: {},
-            };
-        }
-
-        const sorted = [...roster].sort(
-            (a, b) => rosterItemLevel(b) - rosterItemLevel(a)
-        );
-
-        const targetCharacters = sorted.slice(0, Math.max(1, charCount || 1));
-        const targetNames = new Set(targetCharacters.map((c) => c.name));
-        const goldTargetCharacters = targetCharacters.slice(0, MAX_GOLD_CHARACTERS);
-        const goldTargetNames = new Set(goldTargetCharacters.map((c) => c.name));
-
+        const servers = raidSetupServers(roster);
+        const selected = scope === "all" ? servers : servers.slice(0, 1);
         const nextVisibleByChar: Record<string, boolean> = {};
         const nextGoldByChar: Record<string, boolean> = {};
+        const targetCharacters: RosterCharacter[] = [];
+        const count = Math.max(1, Math.trunc(charCount) || 1);
 
-        for (const c of roster) {
-            nextVisibleByChar[c.name] = targetNames.has(c.name);
-            nextGoldByChar[c.name] = goldTargetNames.has(c.name);
+        // 다른 서버는 목록에서만 숨기고 골드 지정, 레이드 설정과 체크 기록은 유지한다.
+        if (scope === "primary") {
+            for (const group of servers.slice(1)) {
+                for (const c of group) nextVisibleByChar[c.name] = false;
+            }
+        }
+        for (const group of selected) {
+            group.forEach((c, index) => {
+                nextVisibleByChar[c.name] = index < count;
+                nextGoldByChar[c.name] = index < Math.min(count, MAX_GOLD_CHARACTERS);
+                if (index < count) targetCharacters.push(c);
+            });
         }
 
         const nextPrefsByChar: Record<string, CharacterTaskPrefs> = {
@@ -407,7 +412,7 @@
         for (const c of targetCharacters) {
             const ilvlNum = rosterItemLevel(c);
             const prevPrefs = nextPrefsByChar[c.name] ?? { raids: {} };
-            nextPrefsByChar[c.name] = autoSelectGoldRaids(ilvlNum, prevPrefs, sortType, c.combatPower, !goldTargetNames.has(c.name));
+            nextPrefsByChar[c.name] = autoSelectGoldRaids(ilvlNum, prevPrefs, sortType, c.combatPower, !nextGoldByChar[c.name]);
         }
 
         return {

@@ -16,6 +16,7 @@ export type CharacterTaskPrefs = {
             singleGate?: boolean;
             legacyGates?: number[];
             isBonus?: boolean;
+            bonusGates?: number[];
             isGold?: boolean;
 
         }

@@ -3,7 +3,7 @@
 
 import { difficultyTone, masterStyle } from "@/app/lib/tasks/raid-display";
 import { readRaidSortMode, bestAvailableDifficulty, meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
-import { getSelectedGoldRaids, isRaidBonusAvailable, isRaidGoldEligible, raidRewardPolicy, rosterItemLevel } from "@/app/lib/tasks/raid-reward-policy";
+import { isGateBonusSelected, toggleGateBonus, getSelectedGoldRaids, isRaidBonusAvailable, isRaidGoldEligible, raidRewardPolicy, rosterItemLevel } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useEffect, useMemo, useState } from "react";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
@@ -249,6 +249,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                         const groups = winter ? ["동료", "파티"] : ["전체 관문 난이도"];
                                         const shortLabel = (key: DifficultyKey) => key === "나메" ? "나이트메어" : key.replace(/^동료 /, "");
                                         const gateIndices = getRaidGateIndices(raidName);
+                                        const allBonus = gateIndices.every(index => isGateBonusSelected(pref, index));
                                         const groupedOptions = groups.map(group => ({
                                             group,
                                             Icon: group === "동료" ? Bot : UsersRound,
@@ -305,26 +306,26 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                             골드
                                                                         </button>}
 
-                                                                        {isRaidBonusAvailable(raidName) && <button
+                                                                        {isRaidBonusAvailable(raidName) && <button type="button" aria-label={raidName + " 전체 더보기"} aria-pressed={allBonus}
                                                                             onClick={(e) => {
                                                                                 e.stopPropagation();
                                                                                 setState((s) => ({
                                                                                     ...s,
                                                                                     raids: {
                                                                                         ...s.raids,
-                                                                                        [raidName]: { ...pref, isBonus: !pref.isBonus },
+                                                                                        [raidName]: { ...pref, isBonus: !allBonus, bonusGates: undefined },
                                                                                     },
                                                                                 }));
                                                                             }}
                                                                             className={`
                                                                                 flex items-center gap-1.5 px-2 py-0.5 rounded-full text-[10px] font-bold tracking-wide transition-all duration-200 border
-                                                                                ${pref.isBonus
+                                                                                ${allBonus
                                                                                     ? "bg-[#5B69FF]/10 text-[#8eaaff] border-[#5B69FF]/30"
                                                                                     : "bg-[var(--surface-121418)] text-gray-500 border-[var(--overlay-ink)]/5 hover:bg-[var(--overlay-ink)]/10 hover:text-gray-300 hover:border-[var(--overlay-ink)]/10"
                                                                                 }
                                                                             `}
                                                                         >
-                                                                            <div className={`w-1.5 h-1.5 rounded-full transition-colors ${pref.isBonus
+                                                                            <div className={`w-1.5 h-1.5 rounded-full transition-colors ${allBonus
                                                                                 ? "bg-[#5B69FF] shadow-[0_0_4px_rgba(91,105,255,0.8)]"
                                                                                 : "bg-gray-600"
                                                                                 }`} />
@@ -356,6 +357,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                                 enabled,
                                                                                 isGold: enabled ? prev.isGold : false,
                                                                                 isBonus: enabled ? prev.isBonus : false,
+                                                                                bonusGates: enabled ? prev.bonusGates : undefined,
                                                                             },
                                                                         },
                                                                     };
@@ -416,7 +418,26 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                         <p className="text-[11px] text-gray-400">{winter ? "관문별 모드 · 난이도" : "관문별 난이도"}</p>
                                                         {gateIndices.map(gate => (
                                                             <div key={gate} className="flex items-center gap-2">
-                                                                <span className="shrink-0 text-xs text-gray-300">{gate}관문</span>
+                                                                <div className="flex shrink-0 flex-col items-center gap-1">
+                                                                    <span className="text-xs text-gray-300">{gate}관문</span>
+                                                                    {isRaidBonusAvailable(raidName) && (
+                                                                        <button
+                                                                            type="button"
+                                                                            aria-label={raidName + " " + gate + "관문 더보기"}
+                                                                            aria-pressed={isGateBonusSelected(pref, gate)}
+                                                                            onClick={() => setState(s => {
+                                                                                const raid = s.raids[raidName];
+                                                                                const bonus = toggleGateBonus(raid, gateIndices, gate);
+                                                                                return { ...s, raids: { ...s.raids, [raidName]: { ...raid, ...bonus } } };
+                                                                            })}
+                                                                            className={`rounded-full border px-2 py-1 text-[10px] font-bold ${isGateBonusSelected(pref, gate)
+                                                                                ? "border-[#4A57E6] bg-[#4A57E6] text-white"
+                                                                                : "border-[var(--overlay-ink)]/10 text-gray-400 hover:bg-[var(--overlay-ink)]/5"}`}
+                                                                        >
+                                                                            더보기
+                                                                        </button>
+                                                                    )}
+                                                                </div>
                                                                 <div className="min-w-0 flex-1 space-y-1">
                                                                     {groupedOptions.map(({ group, keys, Icon }) => (
                                                                         <div key={group} className={winter ? "grid grid-cols-[20px_repeat(3,minmax(0,1fr))] items-center gap-1" : "grid grid-cols-3 gap-1"}>
@@ -462,7 +483,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                             if (!gate || gate.characterBoundGold !== undefined) return null;
                                                             return <label key={id} className="text-[11px] text-gray-400">
                                                                 {index}관문 귀속 골드
-                                                                <input inputMode="numeric" placeholder="확인 중 · 직접 입력"
+                                                                <input inputMode="numeric" placeholder={"자동 " + (gate.gold + gate.boundGold).toLocaleString() + " G"}
                                                                     value={pref.manualBoundGold?.[id] ?? ""}
                                                                     className="mt-1 w-full rounded-md bg-[var(--surface-121418)] p-2 text-gray-200"
                                                                     onChange={event => {

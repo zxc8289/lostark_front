@@ -6,6 +6,7 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getDb } from "@/db/client";
 import { raidInformation } from "@/server/data/raids";
 import type { PartyRaidAssignments } from "@/app/lib/tasks/party-assignments";
+import { mergeAccountRosters } from "@/app/lib/tasks/raid-reward-policy";
 import { getSelectionLabel } from "@/app/lib/tasks/raid-gates";
 
 export const runtime = "nodejs"; // MongoDB 드라이버도 node 런타임에서만 사용
@@ -339,12 +340,7 @@ export async function GET(
 
             if (activeId === "ALL") {
                 // ✅ 핵심: "ALL"일 경우 모든 계정의 로스터(캐릭터 목록) 병합
-                const allRosters = accounts.flatMap((a: any) => a.summary?.roster || []);
-
-                // 이름 기준으로 중복 캐릭터 제거 (동일 캐릭터가 중복 등록된 경우 방지)
-                const uniqueRoster = Array.from(
-                    new Map(allRosters.map((c: any) => [c.name, c])).values()
-                );
+                const uniqueRoster = mergeAccountRosters(accounts.map(a => a.summary?.roster ?? []));
 
                 // 첫 번째 계정의 요약 정보를 베이스로 하되 이름과 로스터만 덮어씌움
                 const baseSummary = accounts[0]?.summary || {};

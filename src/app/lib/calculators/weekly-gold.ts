@@ -1,5 +1,5 @@
 import { raidInformation, type DifficultyKey, type RaidGate, type RaidKind } from "@/server/data/raids";
-import { MAX_GOLD_CHARACTERS, getCharacterBoundGold, getRaidGoldMode, isRaidGoldEligible, raidRewardPolicy, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveRosterGold, getCharacterBoundGold, isRaidGoldEligible, raidRewardPolicy, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 import { type RaidSortMode, compareRaidRewards, meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
 
 export type WeeklyGoldSortMode = RaidSortMode;
@@ -21,6 +21,7 @@ export type WeeklyGoldRaidOption = {
 export type WeeklyGoldCharacterInput = {
     id: string;
     name: string;
+    server?: string;
     itemLevel: number;
     raidIds: string[];
     manualBoundGold?: Record<string, number>;
@@ -30,10 +31,10 @@ export type WeeklyGoldCharacterInput = {
 export type WeeklyGoldCharacterResult = {
     id: string;
     name: string;
+    server?: string;
     itemLevel: number;
     earnsGold: boolean;
     goldMode: RaidGoldMode;
-    pendingBoundGold: boolean;
     raids: WeeklyGoldRaidOption[];
     gold: number;
     boundGold: number;
@@ -117,14 +118,22 @@ export function recommendWeeklyGoldRaids(
         .slice(0, Math.max(0, Math.min(limit, raidRewardPolicy.maxGoldRaids)));
 }
 
+// 계산기에서는 같은 표시 이름도 입력할 수 있으므로 행 ID를 식별자로 쓴다.
+export function weeklyGoldModes(characters: Pick<WeeklyGoldCharacterInput, "id" | "server" | "earnsGold">[], limited: boolean) {
+    if (!limited) return () => "standard" as const;
+    return resolveRosterGold(
+        characters.map(c => ({ name: c.id, server: c.server })),
+        Object.fromEntries(characters.map(c => [c.id, c.earnsGold])),
+    ).modeFor;
+}
+
 export function calculateWeeklyGoldRoster(
     characters: WeeklyGoldCharacterInput[],
     options: WeeklyGoldRaidOption[],
     goldLimitEnabled: boolean
 ): WeeklyGoldRosterResult {
     const optionMap = new Map(options.filter((option) => isRaidGoldEligible(option.raidName)).map((option) => [option.id, option]));
-    const designated = new Set(characters.filter(c => c.earnsGold).slice(0, MAX_GOLD_CHARACTERS).map(c => c.id));
-    const designatedCount = designated.size;
+    const modeFor = weeklyGoldModes(characters, goldLimitEnabled);
     let gold = 0;
     let boundGold = 0;
     let selectedRaidCount = 0;
@@ -136,16 +145,14 @@ export function calculateWeeklyGoldRoster(
             .filter((option): option is WeeklyGoldRaidOption => !!option)
             .filter((option, i, all) => all.findIndex(other => other.raidName === option.raidName) === i)
             .slice(0, raidRewardPolicy.maxGoldRaids);
-        const goldMode = getRaidGoldMode(!goldLimitEnabled || designated.has(character.id), designatedCount);
+        const goldMode = modeFor(character.id);
         const earnsGold = goldMode !== "none";
         const characterGold = goldMode === "standard" ? raids.reduce((sum, raid) => sum + raid.gold, 0) : 0;
-        let pendingBoundGold = false;
         const characterBoundGold = raids.reduce((sum, raid) => {
             if (goldMode === "character-bound") {
                 const amount = raid.characterBoundGold ?? character.manualBoundGold?.[raid.id];
                 if (amount !== undefined && Number.isSafeInteger(amount) && amount >= 0) return sum + amount;
-                pendingBoundGold = true;
-                return sum;
+                return sum + raid.totalGold;
             }
             return sum + (goldMode === "standard" ? raid.boundGold : 0);
         }, 0);
@@ -158,9 +165,10 @@ export function calculateWeeklyGoldRoster(
         return {
             id: character.id,
             name: character.name,
+            server: character.server,
             itemLevel: character.itemLevel,
             earnsGold,
-            goldMode, pendingBoundGold,
+            goldMode,
             raids,
             gold: characterGold,
             boundGold: characterBoundGold,

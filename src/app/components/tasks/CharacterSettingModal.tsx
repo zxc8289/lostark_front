@@ -1,10 +1,12 @@
 "use client";
 
-import { useState, useEffect } from "react";
+import { groupByServer, MAX_GOLD_CHARACTERS, rosterItemLevel, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
+import { Fragment, useState, useEffect } from "react";
 import { RosterCharacter } from "../AddAccount";
 import { RefreshCcw, X, Trash2, Check, AlertCircle, Eye, EyeOff, Coins, Lock, Unlock } from "lucide-react";
 
 type ModalCharacter = {
+    server: string;
     name: string;
     className: string;
     itemLevel: string;
@@ -13,18 +15,6 @@ type ModalCharacter = {
     isGoldEarn: boolean;
     isPowerLocked: boolean;
 };
-
-const DUMMY_CHARACTERS: ModalCharacter[] = [];
-
-// 안전하게 아이템 레벨 숫자로 변환하는 헬퍼
-function parseItemLevel(input: number | string | null | undefined): number {
-    if (typeof input === "number") return input;
-    if (typeof input === "string") {
-        const n = Number(input.replace(/,/g, ""));
-        return Number.isFinite(n) ? n : 0;
-    }
-    return 0;
-}
 
 type Props = {
     open: boolean;
@@ -58,10 +48,12 @@ export default function CharacterSettingModal({
 }: Props) {
     const [isRefreshing, setIsRefreshing] = useState(false);
     const [characters, setCharacters] = useState<ModalCharacter[]>([]);
+    const [serverFilter, setServerFilter] = useState<string | null>(null);
     const [alertMessage, setAlertMessage] = useState<string | null>(null);
 
     useEffect(() => {
         if (!open) return;
+        setServerFilter(null);
         const originalStyle = window.getComputedStyle(document.body).overflow;
         document.body.style.overflow = "hidden";
 
@@ -71,66 +63,31 @@ export default function CharacterSettingModal({
     }, [open]);
 
     useEffect(() => {
-        if (!roster) {
-            const dummy = DUMMY_CHARACTERS
-                .map((c) => ({
-                    ...c,
-                    isVisible: visibleByChar?.[c.name] ?? c.isVisible,
-                    isGoldEarn: false,
-                }))
-                .sort((a, b) => b.itemLevelNum - a.itemLevelNum);
+        setAlertMessage(null);
+        const designated = resolveGoldDesignations(roster ?? [], goldDesignatedByChar);
+        const mapped = (roster ?? []).map(c => {
+            const level = rosterItemLevel(c);
+            return {
+                server: c.server?.trim() || "",
+                name: c.name,
+                className: c.className ?? "",
+                itemLevelNum: level,
+                itemLevel: level ? level.toLocaleString() : String(c.itemLevel ?? ""),
+                isVisible: visibleByChar?.[c.name] ?? true,
+                isGoldEarn: designated.has(c.name),
+                isPowerLocked: powerLockedByChar?.[c.name] ?? false,
+            };
+        }).sort((a, b) => b.itemLevelNum - a.itemLevelNum);
+        setCharacters([...groupByServer(mapped).values()].flat());
+    }, [roster, visibleByChar, goldDesignatedByChar, powerLockedByChar]);
 
-            setCharacters(dummy);
-            return;
-        }
-
-        if (roster.length === 0) {
-            setCharacters([]);
-            return;
-        }
-
-        // 1차: 기본 정보 맵핑
-        let mapped: ModalCharacter[] = roster
-            .map((c) => {
-                const levelNum =
-                    c.itemLevelNum != null
-                        ? c.itemLevelNum
-                        : parseItemLevel(c.itemLevel);
-
-                return {
-                    name: c.name,
-                    className: c.className ?? "",
-                    itemLevelNum: levelNum,
-                    itemLevel: levelNum ? levelNum.toLocaleString() : String(c.itemLevel ?? ""),
-                    isVisible: visibleByChar?.[c.name] ?? true,
-                    isGoldEarn: false,
-                    isPowerLocked: powerLockedByChar?.[c.name] ?? false,
-                };
-            })
-            .sort((a, b) => b.itemLevelNum - a.itemLevelNum); // 높은 레벨부터
-
-        // 2차: 골드 획득 지정 여부 처리
-        let tempGoldCount = 0;
-        mapped = mapped.map(c => {
-            let isGold = false;
-            if (goldDesignatedByChar && goldDesignatedByChar[c.name] !== undefined) {
-                isGold = goldDesignatedByChar[c.name];
-            } else {
-                if (tempGoldCount < 6) {
-                    isGold = true;
-                }
-            }
-            if (isGold) tempGoldCount++;
-
-            return { ...c, isGoldEarn: isGold };
-        });
-
-        setCharacters(mapped);
-    }, [roster, visibleByChar, goldDesignatedByChar]);
-
-    const applyCharacters = (next: ModalCharacter[]) => {
-        setCharacters(next);
-    };
+    const groups = groupByServer(characters);
+    const multiServer = groups.size > 1;
+    const activeServer = multiServer && serverFilter !== null && groups.has(serverFilter) ? serverFilter : null;
+    const matchesServer = (c: ModalCharacter) => activeServer === null || c.server === activeServer;
+    const goldCounts = new Map([...groups].map(([server, group]) =>
+        [server, group.filter(c => c.isGoldEarn).length]));
+    const atLimit = (server: string) => (goldCounts.get(server) ?? 0) >= MAX_GOLD_CHARACTERS;
 
     const togglePowerLock = (index: number) => {
         setCharacters(prev =>
@@ -139,10 +96,6 @@ export default function CharacterSettingModal({
     };
 
     const commitSettings = () => {
-        if (goldEarnCount > 6) {
-            setAlertMessage("골드 지정 캐릭터를 6명 이하로 선택하세요.");
-            return;
-        }
         const nextVisible: Record<string, boolean> = {};
         const nextGold: Record<string, boolean> = {};
         const nextLocked: Record<string, boolean> = {};
@@ -164,12 +117,12 @@ export default function CharacterSettingModal({
         const next = characters.map((char, i) =>
             i === index ? { ...char, isVisible: !char.isVisible } : char
         );
-        applyCharacters(next);
+        setCharacters(next);
     };
 
     const toggleGoldEarn = (index: number) => {
-        if (!characters[index].isGoldEarn && goldEarnCount >= 6) {
-            setAlertMessage("골드 지정은 최대 6명입니다.");
+        if (!characters[index].isGoldEarn && atLimit(characters[index].server)) {
+            setAlertMessage("골드 지정은 서버별로 최대 6명입니다.");
             return;
         }
         setAlertMessage(null);
@@ -191,22 +144,16 @@ export default function CharacterSettingModal({
     };
 
     const handleAutoSelect = (mode: "top6" | "all" | "none") => {
-        if (mode === "top6") {
-            const next = characters.map((char, index) => ({
-                ...char,
-                isVisible: index < 6,
-                isGoldEarn: index < 6, // 상위 6캐릭 선택 시 골드 획득도 함께 켬
-            }));
-            applyCharacters(next);
-        } else if (mode === "all" || mode === "none") {
-            const visible = mode === "all";
-            const next = characters.map((c) => ({
-                ...c,
-                isVisible: visible,
-                isGoldEarn: mode === "none" ? false : c.isGoldEarn
-            }));
-            applyCharacters(next);
-        }
+        setAlertMessage(null);
+        const selected = resolveGoldDesignations(characters);
+        setCharacters(characters.map(c => {
+            if (!matchesServer(c)) return c;
+            if (mode === "top6") {
+                const included = selected.has(c.name);
+                return { ...c, isVisible: included, isGoldEarn: included };
+            }
+            return { ...c, isVisible: mode === "all", isGoldEarn: mode === "all" && c.isGoldEarn };
+        }));
     };
 
     if (!open) return null;
@@ -230,7 +177,7 @@ export default function CharacterSettingModal({
                         </h2>
                     </div>
 
-                    <button
+                    {onRefreshAccount && <button
                         onClick={handleRefreshClick}
                         disabled={isRefreshing}
                         className={`
@@ -251,7 +198,7 @@ export default function CharacterSettingModal({
                         <span className="hidden sm:inline">
                             {isRefreshing ? "업데이트 중..." : "계정 정보 업데이트"}
                         </span>
-                    </button>
+                    </button>}
                 </header>
 
                 {/* Scrollable Content */}
@@ -265,12 +212,31 @@ export default function CharacterSettingModal({
                         </div>
                     )}
 
+                    {multiServer && (
+                        <div role="group" aria-label="서버 필터" className="mb-3 flex flex-wrap gap-1 rounded-lg bg-[var(--surface-0f1115)] p-1">
+                            {[null, ...groups.keys()].map(server => (
+                                <button
+                                    key={server ?? "all"}
+                                    type="button"
+                                    aria-pressed={activeServer === server}
+                                    onClick={() => { setServerFilter(server); setAlertMessage(null); }}
+                                    className={`rounded-md px-3 py-1.5 text-xs font-bold transition-colors ${activeServer === server
+                                        ? "bg-[#4A57E6] text-white"
+                                        : "text-gray-400 hover:bg-[var(--overlay-ink)]/5 hover:text-gray-200"}`}
+                                >
+                                    {server === null ? "전체" : server || "서버 미확인"}
+                                    <span className="ml-1.5 text-[10px] opacity-80">{server === null ? characters.length : groups.get(server)?.length}</span>
+                                </button>
+                            ))}
+                        </div>
+                    )}
+
                     <div className="flex gap-2 mb-4 overflow-x-auto pb-1 scrollbar-hide">
                         <button
                             onClick={() => handleAutoSelect("top6")}
                             className="px-3 py-1.5 rounded-full bg-[var(--overlay-ink)]/5 border border-[var(--overlay-ink)]/10 text-gray-400 text-xs hover:bg-[var(--overlay-ink)]/10 hover:text-white transition-colors whitespace-nowrap"
                         >
-                            <span className="sm:inline">상위 6캐릭 세팅</span>
+                            <span className="sm:inline">{multiServer && activeServer === null && "서버별 "}상위 6캐릭 세팅</span>
                         </button>
                         <button
                             onClick={() => handleAutoSelect("all")}
@@ -287,9 +253,15 @@ export default function CharacterSettingModal({
                     </div>
 
                     <div className="grid grid-cols-2 md:grid-cols-3 gap-3">
-                        {characters.map((char, index) => (
+                        {characters.map((char, index) => matchesServer(char) && (
+                            <Fragment key={char.name}>
+                            {multiServer && characters[index - 1]?.server !== char.server && (
+                                <h3 className="col-span-full mt-1 flex items-center gap-2 text-sm font-bold text-gray-200">
+                                    {char.server || "서버 미확인"}
+                                    <span className="text-xs text-amber-500">골드 {goldCounts.get(char.server)}/{MAX_GOLD_CHARACTERS}</span>
+                                </h3>
+                            )}
                             <div
-                                key={char.name}
                                 onClick={() => toggleVisibility(index)}
                                 className={`
                                         flex flex-col p-3 sm:p-4 rounded-xl transition-all duration-200 border cursor-pointer select-none
@@ -321,7 +293,7 @@ export default function CharacterSettingModal({
                                             }`}
                                     >
                                         <Coins size={16} className="mb-1" strokeWidth={2.5} />
-                                        <span className="text-[9px] sm:text-[10px] font-bold">{char.isGoldEarn ? "골드 지정" : goldEarnCount >= 6 ? "캐릭터 귀속" : "미지정"}</span>
+                                        <span className="text-[9px] sm:text-[10px] font-bold">{char.isGoldEarn ? "골드 지정" : atLimit(char.server) ? "캐릭터 귀속" : "미지정"}</span>
                                     </button>
 
                                     <button
@@ -351,6 +323,7 @@ export default function CharacterSettingModal({
                                     </button>
                                 </div>
                             </div>
+                            </Fragment>
                         ))}
                     </div>
                 </div>
@@ -394,11 +367,11 @@ export default function CharacterSettingModal({
                         >
                             {/* PC 화면용 텍스트 */}
                             <span className="hidden sm:inline">
-                                설정 완료 (표시 {visibleCount}캐릭, 골드 {goldEarnCount}/6)
+                                설정 완료 (표시 {visibleCount}캐릭, 골드 {goldEarnCount}/{Math.max(1, groups.size) * MAX_GOLD_CHARACTERS})
                             </span>
                             {/* 모바일 화면용 텍스트 (조금 더 짧게) */}
                             <span className="sm:hidden">
-                                설정 완료 (표시 {visibleCount}, 골드 {goldEarnCount}/6)
+                                설정 완료 (표시 {visibleCount}, 골드 {goldEarnCount}/{Math.max(1, groups.size) * MAX_GOLD_CHARACTERS})
                             </span>
                         </button>
                     </div>

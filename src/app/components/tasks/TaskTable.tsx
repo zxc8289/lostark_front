@@ -2,7 +2,7 @@
 "use client";
 
 import { difficultyTone, gateStyles } from "@/app/lib/tasks/raid-display";
-import { isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
+import { isGateBonusSelected, isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 
 import { useMemo, useState, useEffect, useRef } from "react";
 import type { CSSProperties } from "react";
@@ -219,7 +219,7 @@ function SortableCharacterRow({
 
                         const checkedSet = new Set(p.gates ?? []);
                         const allGates: number[] = gatesDef.map(g => g.index);
-                        const isBonus = !!p.isBonus && isRaidBonusAvailable(raidId);
+                        const bonusAvailable = isRaidBonusAvailable(raidId);
                         const assignedGroups = partyAssignments?.[char.name]?.[raidId] ?? [];
 
                         return (
@@ -247,7 +247,7 @@ function SortableCharacterRow({
                                                     ].join(" ")}
                                                 >
                                                     {isChecked ? <svg viewBox="0 0 20 20" className="h-3 w-3 sm:h-4 sm:w-4" fill="none" stroke="currentColor" strokeWidth={2}><path d="M5 10l3 3 7-7" strokeLinecap="round" strokeLinejoin="round" /></svg> : g}
-                                                    {isBonus && <RaidBonusLabel table />}
+                                                    {bonusAvailable && isGateBonusSelected(p, g) && <RaidBonusLabel table />}
                                                     <RaidModeLabel raidName={raidId} difficulty={gateDifficulty} gateIndex={g} table />
                                                 </button>
                                             );

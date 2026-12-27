@@ -2,7 +2,7 @@
 
 import { RAID_SORT_OPTIONS, readRaidSortMode } from "@/app/lib/tasks/raid-gates";
 import ManualRewards from "./ManualRewards";
-import { MAX_GOLD_CHARACTERS, raidRewardPolicy } from "@/app/lib/tasks/raid-reward-policy";
+import { resolveGoldDesignations, raidRewardPolicy } from "@/app/lib/tasks/raid-reward-policy";
 
 import HelpDisclosure from "@/app/components/HelpDisclosure";
 import { useEffect, useMemo, useState } from "react";
@@ -21,6 +21,7 @@ import {
 import { getRaidDifficultyLabel } from "@/app/lib/tasks/raid-display";
 
 type CharacterForm = {
+    server?: string;
     id: string;
     name: string;
     itemLevel: string;
@@ -31,6 +32,7 @@ type CharacterForm = {
 };
 
 type ApiRosterCharacter = {
+    server?: string;
     name?: string;
     itemLevel?: string;
     itemLevelNum?: number;
@@ -49,7 +51,7 @@ function makeCharacter(index: number): CharacterForm {
         itemLevel: "1700",
         combatPower: "1250",
         raidIds: [],
-        earnsGold: index <= MAX_GOLD_CHARACTERS,
+        earnsGold: true,
     };
 }
 
@@ -66,13 +68,13 @@ function normalizeCharacters(value: unknown): CharacterForm[] {
             return {
                 id: String(source.id || `${Date.now()}_${index}`),
                 name: String(source.name || `캐릭터 ${index + 1}`),
+                server: typeof source.server === "string" ? source.server : undefined,
                 itemLevel: String(source.itemLevel || "1640"),
                 combatPower: typeof source.combatPower === "string" || typeof source.combatPower === "number" ? source.combatPower : undefined,
                 raidIds, manualBoundGold: source.manualBoundGold,
                 earnsGold: source.earnsGold !== false,
             };
-        })
-        .slice(0, 12);
+        });
 
     return normalized.length > 0 ? normalized : [makeCharacter(1)];
 }
@@ -93,12 +95,12 @@ export default function WeeklyGoldCalculatorPage() {
             if (saved) {
                 const parsed = JSON.parse(saved);
                 const mode = readRaidSortMode(parsed.sortMode);
-                setCharacters(normalizeCharacters(parsed.characters).map((character, index) =>
-                    recommend(character, index, mode, parsed.goldLimitEnabled !== false)));
+                setCharacters(normalizeCharacters(parsed.characters).map(character =>
+                    recommend(character, mode, parsed.goldLimitEnabled !== false)));
                 setSortMode(mode);
                 if (typeof parsed.goldLimitEnabled === "boolean") setGoldLimitEnabled(parsed.goldLimitEnabled);
             } else {
-                    setCharacters([recommend(makeCharacter(1), 0)]);
+                    setCharacters([recommend(makeCharacter(1))]);
             }
         } catch { }
 
@@ -118,6 +120,7 @@ export default function WeeklyGoldCalculatorPage() {
             characters.map((character) => ({
                 id: character.id,
                 name: character.name,
+                server: character.server,
                 itemLevel: parseItemLevel(character.itemLevel),
                 raidIds: character.raidIds.filter(Boolean), manualBoundGold: character.manualBoundGold,
                 earnsGold: character.earnsGold,
@@ -159,21 +162,17 @@ export default function WeeklyGoldCalculatorPage() {
                 return levelB - levelA;
             });
 
-            const rosterCharacters = sortedRoster
-                .map((character, index) => {
-                    const itemLevel = Number(character.itemLevelNum) || parseItemLevel(character.itemLevel ?? "");
-                    const recommended = recommendWeeklyGoldRaids(itemLevel, raidOptions, sortMode, { combatPower: character.combatPower, boundOnly: index >= MAX_GOLD_CHARACTERS });
-
-                    return {
-                        id: `${character.name || "character"}_${index}_${Date.now()}`,
-                        name: character.name || `캐릭터 ${index + 1}`,
-                        itemLevel: itemLevel > 0 ? String(itemLevel) : "0",
-                        combatPower: character.combatPower,
-                        raidIds: recommended.map(({ id }) => id),
-                        earnsGold: index < MAX_GOLD_CHARACTERS,
-                    };
-                })
-                .filter((character) => parseItemLevel(character.itemLevel) > 0);
+            const rows = sortedRoster.map((character, index) => ({
+                id: `${character.name || "character"}_${index}_${Date.now()}`,
+                name: character.name || `캐릭터 ${index + 1}`,
+                server: character.server,
+                itemLevel: String(Number(character.itemLevelNum) || parseItemLevel(character.itemLevel ?? "")),
+                combatPower: character.combatPower,
+            })).filter(c => parseItemLevel(c.itemLevel) > 0);
+            const designated = resolveGoldDesignations(rows);
+            const rosterCharacters = rows.map(c => recommend({
+                ...c, raidIds: [], earnsGold: designated.has(c.name),
+            }, sortMode, true));
 
             if (rosterCharacters.length === 0) {
                 throw new Error("계산할 수 있는 원정대 캐릭터가 없습니다.");
@@ -195,23 +194,23 @@ export default function WeeklyGoldCalculatorPage() {
         }
     };
 
-    function recommend(character: CharacterForm, index: number, mode = sortMode, limited = goldLimitEnabled) {
+    function recommend(character: CharacterForm, mode = sortMode, limited = goldLimitEnabled) {
         const recommended = recommendWeeklyGoldRaids(parseItemLevel(character.itemLevel), raidOptions, mode, {
             combatPower: character.combatPower,
-            boundOnly: limited && (index >= MAX_GOLD_CHARACTERS || !character.earnsGold),
+            boundOnly: limited && !character.earnsGold,
         });
         return { ...character, raidIds: recommended.map(raid => raid.id) };
     }
 
     function editRequirements(id: string, changes: Partial<CharacterForm>) {
-        setCharacters(prev => prev.map((character, index) => character.id === id
-            ? recommend({ ...character, ...changes }, index) : character));
+        setCharacters(prev => prev.map(character => character.id === id
+            ? recommend({ ...character, ...changes }) : character));
     }
 
-    const applyRecommendationAll = () => setCharacters(prev => prev.map((c, i) => recommend(c, i)));
+    const applyRecommendationAll = () => setCharacters(prev => prev.map(c => recommend(c)));
 
     const reset = () => {
-        setCharacters([recommend(makeCharacter(1), 0, "trade", true)]);
+        setCharacters([recommend(makeCharacter(1), "trade", true)]);
         setSortMode("trade");
         setGoldLimitEnabled(true);
     };
@@ -265,7 +264,7 @@ export default function WeeklyGoldCalculatorPage() {
                                                 type="button"
                                                 onClick={() => {
                                         setSortMode(mode.value as WeeklyGoldSortMode);
-                                        setCharacters(prev => prev.map((c, i) => recommend(c, i, mode.value as WeeklyGoldSortMode)));
+                                        setCharacters(prev => prev.map(c => recommend(c, mode.value as WeeklyGoldSortMode)));
                                     }}
                                                 className={`h-10 rounded-lg border text-sm font-bold transition-colors ${sortMode === mode.value
                                                     ? "border-indigo-500/40 bg-indigo-500/15 text-white"
@@ -286,7 +285,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         type="button"
                                         onClick={() => {
                                     setGoldLimitEnabled(!goldLimitEnabled);
-                                    setCharacters(prev => prev.map((c, i) => recommend(c, i, sortMode, !goldLimitEnabled)));
+                                    setCharacters(prev => prev.map(c => recommend(c, sortMode, !goldLimitEnabled)));
                                 }}
                                         className={`flex w-full items-center justify-between rounded-lg border px-4 py-3 text-left transition-colors ${goldLimitEnabled
                                             ? "border-indigo-500/30 bg-indigo-500/10"
@@ -296,7 +295,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         <span>
                                             <span className="block text-sm font-bold text-white">6캐릭 제한 적용</span>
                                             <span className="mt-1 block text-xs text-gray-500">
-                                                상위 6명 지정 · 이후 캐릭터 귀속 골드
+                                                서버별 상위 6명 지정 · 이후 캐릭터 귀속 골드
                                             </span>
                                         </span>
                                         <span
@@ -334,7 +333,7 @@ export default function WeeklyGoldCalculatorPage() {
                                 <li>1. 캐릭터명으로 원정대를 불러옵니다.</li>
                                 <li>2. 장착 레벨과 전투력 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
                                 <li>3. 거골과 귀속 골드를 나누어 합산합니다.</li>
-                                <li>4. 6캐릭 제한을 켜면 상위 6명을 지정하고 이후 캐릭터는 귀속 골드만 계산합니다.</li>
+                                <li>4. 6캐릭 제한을 켜면 서버별 상위 6명을 지정하고 이후 캐릭터는 귀속 골드만 계산합니다.</li>
                             </ol>
                         </HelpDisclosure>
                     </aside>
@@ -414,7 +413,6 @@ export default function WeeklyGoldCalculatorPage() {
                             <SummaryCard
                                 label="귀속 골드"
                                 value={`${formatGold(result.boundGold)} G`}
-                                subText={result.characters.some(c => c.pendingBoundGold) ? "일부 확인 중" : undefined}
                                 tone="text-blue-200"
                             />
                             <SummaryCard
@@ -447,7 +445,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         {visibleResults.map((character) => (
                                             <tr key={character.id} className={character.earnsGold ? "text-gray-300" : "text-gray-500"}>
                                                 <td className="px-5 py-4 align-top text-center">
-                                                    <div className="font-bold text-white">{character.name}</div>
+                                                    <div className="font-bold text-white">{character.server && character.server + " · "}{character.name}</div>
                                                     <div className="mt-1 text-xs text-gray-500">
                                                         <div className="mb-1 flex justify-center gap-2">
                                                 {(["itemLevel", "combatPower"] as const).map(field => {
@@ -473,7 +471,7 @@ export default function WeeklyGoldCalculatorPage() {
                                                                     {raid.raidName} {getRaidDifficultyLabel(raid.raidName, raid.difficulty)}
                                                         {character.goldMode === "character-bound" && raid.characterBoundGold === undefined && (
                                                             <input aria-label={character.name + " " + raid.raidName + " 귀속 골드 합계"}
-                                                                placeholder="귀속 G 확인 중" inputMode="numeric"
+                                                                placeholder={"자동 " + formatGold(raid.totalGold) + " G"} inputMode="numeric"
                                                                 className="ml-2 w-24 rounded bg-[var(--surface-0f1014)] p-1 text-right text-xs"
                                                                 value={characters.find(c => c.id === character.id)?.manualBoundGold?.[raid.id] ?? ""}
                                                                 onChange={event => {
@@ -498,7 +496,7 @@ export default function WeeklyGoldCalculatorPage() {
                                                     {formatGold(character.gold)} G
                                                 </td>
                                                 <td className="px-5 py-4 text-center font-bold text-blue-100">
-                                                    {formatGold(character.boundGold)} G{character.pendingBoundGold && <small className="block text-gray-400">일부 확인 중</small>}
+                                                    {formatGold(character.boundGold)} G
                                                 </td>
                                                 <td className="px-5 py-4 text-center text-base font-bold text-white">
                                                     {formatGold(character.totalGold)} G

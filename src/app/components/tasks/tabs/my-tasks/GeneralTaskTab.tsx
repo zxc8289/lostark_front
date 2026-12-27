@@ -1,6 +1,6 @@
 "use client";
 
-import RaidPriority from "@/app/components/tasks/RaidPriority";
+import RaidSetupFields from "@/app/components/tasks/RaidSetupOptions";
 
 import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "next-auth/react";
@@ -57,11 +57,7 @@ export default function GeneralTaskTab() {
         setAutoSetupConfirmOpen,
         showAutoSetupSettings,
         setShowAutoSetupSettings,
-        autoSetupCharCount,
-        setAutoSetupCharCount,
-        autoSetupSortType,
-        setAutoSetupSortType,
-        gateAllClear,
+        raidSetup, gateAllClear,
         effectiveHasRoster,
         setIsCharSettingOpen,
         effectivePrefsByChar,
@@ -398,32 +394,7 @@ export default function GeneralTaskTab() {
                                     </button>
                                 </div>
 
-                                <div className="flex items-center justify-between gap-4 mb-4">
-                                    <span className="text-[11px] text-gray-400">
-                                        적용할 캐릭터 수
-                                    </span>
-
-                                    <input
-                                        type="number"
-                                        min={1}
-                                        max={24}
-                                        value={autoSetupCharCount}
-                                        onChange={(e) =>
-                                            setAutoSetupCharCount(
-                                                Number(e.target.value)
-                                            )
-                                        }
-                                        className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md px-1 text-xs text-center text-white focus:outline-none focus:border-[#5B69FF] appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                    />
-                                </div>
-
-                                <div className="space-y-1.5 mb-5">
-                                    <span className="text-[11px] text-gray-400 block">
-                                        레이드 우선순위
-                                    </span>
-
-                                    <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
-                                </div>
+                                <RaidSetupFields roster={currentActiveAccount?.summary?.roster ?? []} setup={raidSetup} />
 
                                 <button
                                     onClick={(e) => {

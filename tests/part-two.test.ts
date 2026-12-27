@@ -196,8 +196,8 @@ test("auto setup with seven or more characters hides the third raid and includes
         for (const entry of Object.values(prefs.raids)) assert.deepEqual(entry.gates, [1]);
         const extra = computeRaidSummaryForRoster(visible.slice(6), setup.nextPrefsByChar, setup.nextGoldByChar, roster);
         assert.equal(extra.totalGold, 0);
-        assert.equal(extra.totalBoundGold, 0);
-        assert.equal(extra.pendingBoundGold, true);
+        assert.equal(extra.totalBoundGold, 92000 + (count - 7) * 139000);
+        assert.equal(extra.totalRemainingBoundGold, 55500 + (count - 7) * 139000);
         const characters = visible.map(c => ({
             id: c.name, name: c.name, itemLevel: c.itemLevelNum, earnsGold: setup.nextGoldByChar[c.name],
             raidIds: Object.entries(setup.nextPrefsByChar[c.name].raids).filter(([,p]) => p.enabled)
@@ -208,8 +208,7 @@ test("auto setup with seven or more characters hides the third raid and includes
         assert.equal(summary.totalGold, weekly.gold);
         assert.equal(summary.totalBoundGold, weekly.boundGold);
         assert.equal(weekly.characters[6].gold, 0);
-        assert.equal(weekly.characters[6].boundGold, 0);
-        assert.equal(weekly.characters[6].pendingBoundGold, true);
+        assert.equal(weekly.characters[6].boundGold, 92000);
     }
 });
 
@@ -269,14 +268,12 @@ test("manual bound rewards stay scoped to each character, difficulty and gate, i
     const summary = computeRaidSummaryForRoster(roster, {"6":{raids:{세르카:raid}}});
     assert.equal(summary.totalBoundGold,123);
     assert.equal(summary.totalRemainingBoundGold,0);
-    assert.equal(summary.pendingBoundGold,false);
     assert.equal(getSelectedRaidGates("세르카",{...raid,difficulty:"마스터"})[0].characterBoundGold,undefined);
     const options = getWeeklyGoldRaidOptions();
     const rows = roster.map((c,i) => ({name:c.name, id:c.name, itemLevel:1790, earnsGold:i<6, raidIds:["세르카__하드"],
         manualBoundGold:{"세르카__하드":123}}));
     const weekly = calculateWeeklyGoldRoster(rows, options, true);
     assert.equal(weekly.characters[6].boundGold,123);
-    assert.equal(weekly.characters[6].pendingBoundGold,false);
     assert.equal(weekly.characters[0].boundGold,31500);
 });
 

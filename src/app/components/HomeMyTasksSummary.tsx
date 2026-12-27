@@ -56,7 +56,6 @@ type Ctx = {
     totalRemainingTasks: number;
     totalRemainingGold: number;
     totalRemainingBoundGold: number;
-    pendingBoundGold?: boolean;
     totalGold: number;
     progress: number;
     remainingRaids: RemainingRaidRow[];
@@ -209,7 +208,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
     const visibleRoster = fullRoster.filter((c) => visibleByChar[c.name] ?? true);
     const currentPrefs = useMemo(() => Object.fromEntries(Object.entries(prefsByChar)
         .map(([name, prefs]) => [name, migrateLegacyPrefs(prefs)])), [prefsByChar]);
-    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold, pendingBoundGold } =
+    const { totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, totalBoundGold } =
         computeRaidSummaryForRoster(visibleRoster, currentPrefs, goldDesignatedByChar, fullRoster);
     const combinedGold = totalGold + totalBoundGold;
     const remainingGold = totalRemainingGold + totalRemainingBoundGold;
@@ -252,7 +251,7 @@ export default function HomeMyTasksSummary({ children }: { children: React.React
         return rows;
     }, [visibleRoster, currentPrefs]);
 
-    const ctx: Ctx = { pendingBoundGold, loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, progress, remainingRaids };
+    const ctx: Ctx = { loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingTasks, totalRemainingGold, totalRemainingBoundGold, totalGold, progress, remainingRaids };
     return <HomeMyTasksCtx.Provider value={ctx}>{children}</HomeMyTasksCtx.Provider>;
 }
 
@@ -266,7 +265,7 @@ export function HomeMyTasksGuard({ children }: { children: React.ReactNode }) {
 
 /* ───────── [Header] 요약 정보 ───────── */
 export function HomeMyTasksHeader() {
-    const { pendingBoundGold, loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingGold, totalRemainingBoundGold, totalRemainingTasks, progress } = useHomeMyTasks();
+    const { loading, accounts, activeAccountId, selectAccount, activeAccount, totalRemainingGold, totalRemainingBoundGold, totalRemainingTasks, progress } = useHomeMyTasks();
     const [accountOpen, setAccountOpen] = useState(false);
     const popRef = useRef<HTMLDivElement | null>(null);
 
@@ -326,7 +325,7 @@ export function HomeMyTasksHeader() {
                 )}
             </section>
 
-            <HomeTaskMetrics pendingBoundGold={pendingBoundGold} progress={progress} remainingGold={totalRemainingGold} remainingBoundGold={totalRemainingBoundGold} remainingTasks={totalRemainingTasks} />
+            <HomeTaskMetrics progress={progress} remainingGold={totalRemainingGold} remainingBoundGold={totalRemainingBoundGold} remainingTasks={totalRemainingTasks} />
         </div>
     );
 }

@@ -1,11 +1,11 @@
     // src/app/party-tasks/demo/page.tsx
     "use client";
 import { checkedTask, getRaidMaxMembers } from "@/app/lib/tasks/planner";
-import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
+import type { RaidSetupOptions } from "@/app/lib/tasks/raid-utils";
 
-import RaidPriority from "@/app/components/tasks/RaidPriority";
+import RaidSetupFields, { RaidSetupConfirmation, setupTargetLabel, useRaidSetupOptions } from "@/app/components/tasks/RaidSetupOptions";
 
-import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
     import {
         useEffect,
@@ -84,47 +84,29 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
     const DISCORD_BOT_INVITE_URL = "https://discord.com/oauth2/authorize?client_id=1500722739986829452&permissions=84992&scope=bot%20applications.commands";
 
     const MOCK_ROSTER_ME = [
-        { name: "데모캐릭_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9200", serverName: "루페온", className: "워로드" },
-        { name: "데모캐릭_부캐1", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6500", serverName: "루페온", className: "소서리스" },
-        { name: "데모캐릭_부캐2", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "5000", serverName: "루페온", className: "바드" },
-    ] as unknown as RosterCharacter[];
+        { name: "데모캐릭_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9200", server: "루페온", className: "워로드" },
+        { name: "데모캐릭_부캐1", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6500", server: "루페온", className: "소서리스" },
+        { name: "데모캐릭_부캐2", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "5000", server: "루페온", className: "바드" },
+    ] satisfies RosterCharacter[];
 
     const MOCK_ROSTER_OTHER_A = [
-        { name: "파티원A_본캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6200", serverName: "실리안", className: "건슬링어" },
-        { name: "파티원A_부캐", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "4800", serverName: "실리안", className: "기상술사" },
-    ] as unknown as RosterCharacter[];
+        { name: "파티원A_본캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6200", server: "실리안", className: "건슬링어" },
+        { name: "파티원A_부캐", itemLevel: "1760.00", itemLevelNum: 1760, combatPower: "4800", server: "실리안", className: "기상술사" },
+    ] satisfies RosterCharacter[];
 
     const MOCK_ROSTER_OTHER_B = [
-        { name: "파티원B_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9010", serverName: "카마인", className: "블레이드" },
-        { name: "파티원B_부캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6700", serverName: "카마인", className: "버서커" },
-    ] as unknown as RosterCharacter[];
+        { name: "파티원B_본캐", itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9010", server: "카마인", className: "블레이드" },
+        { name: "파티원B_부캐", itemLevel: "1770.00", itemLevelNum: 1770, combatPower: "6700", server: "카마인", className: "버서커" },
+    ] satisfies RosterCharacter[];
 
-    const MOCK_PREFS_ME: Record<string, CharacterTaskPrefs> = {
-        "데모캐릭_본캐": {
-            raids: {
-                "벨가르딘": { enabled: true, difficulty: "나메" as any, gates: [1] },
-                "세르카": { enabled: true, difficulty: "나메" as any, gates: [] },
-                "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
-            },
-            order: ["벨가르딘", "세르카", "지평의 성당"],
-        },
-        "데모캐릭_부캐1": {
-            raids: {
-                "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [1] },
-                "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
-            },
-            order: ["벨가르딘", "세르카", "지평의 성당"],
-        },
-        "데모캐릭_부캐2": {
-            raids: {
-                "벨가르딘": { enabled: true, difficulty: "노말" as any, gates: [] },
-                "세르카": { enabled: true, difficulty: "노말" as any, gates: [1] },
-                "지평의 성당": { enabled: true, difficulty: "노말" as any, gates: [] },
-            },
-            order: ["벨가르딘", "세르카", "지평의 성당"],
-        },
-    };
+    function demoPrefs(roster: RosterCharacter[], progress: Record<string, string>) {
+        const { nextPrefsByChar } = buildAutoSetupForRoster(roster, {});
+        for (const [name, raid] of Object.entries(progress)) {
+            const selected = nextPrefsByChar[name]?.raids[raid];
+            if (selected?.enabled) selected.gates = [1];
+        }
+        return nextPrefsByChar;
+    }
 
     const MOCK_PARTY_DETAIL = {
         id: MOCK_PARTY_ID,
@@ -144,7 +126,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
     };
 
     const baseSummaryProps = {
-        name: "", serverName: "", class: "", itemLevel: "", itemLevelNum: 0,
+        name: "", server: "", class: "", itemLevel: "", itemLevelNum: 0,
     };
 
     const MOCK_PARTY_TASKS: PartyMemberTasks[] = [
@@ -154,9 +136,11 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
             image: null,
             nickname: "데모캐릭_본캐",
             summary: { ...baseSummaryProps, roster: MOCK_ROSTER_ME } as unknown as CharacterSummary,
-            prefsByChar: MOCK_PREFS_ME,
+            prefsByChar: demoPrefs(MOCK_ROSTER_ME, {
+                "데모캐릭_본캐": "벨가르딘", "데모캐릭_부캐1": "벨가르딘", "데모캐릭_부캐2": "세르카",
+            }),
             visibleByChar: { "데모캐릭_본캐": true, "데모캐릭_부캐1": true, "데모캐릭_부캐2": true } as Record<string, boolean>,
-            goldDesignatedByChar: { "데모캐릭_본캐": true, "데모캐릭_부캐1": true, "데모캐릭_부캐2": false },
+            goldDesignatedByChar: { "데모캐릭_본캐": true, "데모캐릭_부캐1": true, "데모캐릭_부캐2": true },
             powerLockedByChar: {},
             tableOrder: ["__empty_0"],
             rosterOrder: [],
@@ -169,24 +153,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
             image: null,
             nickname: "파티원A_본캐",
             summary: { ...baseSummaryProps, roster: MOCK_ROSTER_OTHER_A } as unknown as CharacterSummary,
-            prefsByChar: {
-                "파티원A_본캐": {
-                    raids: {
-                        "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [1] },
-                    },
-                    order: ["벨가르딘", "세르카", "지평의 성당"]
-                },
-                "파티원A_부캐": {
-                    raids: {
-                        "벨가르딘": { enabled: true, difficulty: "노말" as any, gates: [] },
-                        "세르카": { enabled: true, difficulty: "노말" as any, gates: [] },
-                        "지평의 성당": { enabled: true, difficulty: "노말" as any, gates: [1] },
-                    },
-                    order: ["벨가르딘", "세르카", "지평의 성당"]
-                }
-            },
+            prefsByChar: demoPrefs(MOCK_ROSTER_OTHER_A, { "파티원A_본캐": "세르카" }),
             visibleByChar: { "파티원A_본캐": true, "파티원A_부캐": true } as Record<string, boolean>,
             goldDesignatedByChar: { "파티원A_본캐": true, "파티원A_부캐": true },
             powerLockedByChar: {},
@@ -201,26 +168,9 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
             image: null,
             nickname: "파티원B_본캐",
             summary: { ...baseSummaryProps, roster: MOCK_ROSTER_OTHER_B } as unknown as CharacterSummary,
-            prefsByChar: {
-                "파티원B_본캐": {
-                    raids: {
-                        "벨가르딘": { enabled: true, difficulty: "나메" as any, gates: [] },
-                        "세르카": { enabled: true, difficulty: "나메" as any, gates: [1] },
-                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [] },
-                    },
-                    order: ["벨가르딘", "세르카", "지평의 성당"]
-                },
-                "파티원B_부캐": {
-                    raids: {
-                        "벨가르딘": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "세르카": { enabled: true, difficulty: "하드" as any, gates: [] },
-                        "지평의 성당": { enabled: true, isGold: false, difficulty: "마스터", gates: [1] },
-                    },
-                    order: ["벨가르딘", "세르카", "지평의 성당"]
-                },
-            },
-            visibleByChar: { "파티원B_본캐": true, "파티원B_부캐": false } as Record<string, boolean>,
-            goldDesignatedByChar: { "파티원B_본캐": true, "파티원B_부캐": false },
+            prefsByChar: demoPrefs(MOCK_ROSTER_OTHER_B, { "파티원B_본캐": "세르카" }),
+            visibleByChar: { "파티원B_본캐": true, "파티원B_부캐": true } as Record<string, boolean>,
+            goldDesignatedByChar: { "파티원B_본캐": true, "파티원B_부캐": true },
             powerLockedByChar: {},
             tableOrder: ["__empty_0"],
             rosterOrder: [],
@@ -313,7 +263,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
 
     const DEMO_FIXED_RAID = getDemoRaid(MOCK_PARTY_TASKS[0], 0, 0);
     const DEMO_TEMP_RAID = getDemoRaid(MOCK_PARTY_TASKS[0], 0, 1);
-    const DEMO_CHURCH_RAID = getDemoRaid(MOCK_PARTY_TASKS[2], 0, 2);
+    const DEMO_SUB_RAID = getDemoRaid(MOCK_PARTY_TASKS[1], 0, 0);
 
     const DEMO_FIXED_GROUPS: RaidGroup[] = [
         makeDemoGroup(
@@ -334,9 +284,9 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         ),
         makeDemoGroup(
             "demo-temp-sub",
-            DEMO_CHURCH_RAID.raidName,
-            DEMO_CHURCH_RAID.difficulty,
-            [getDemoSlot(MOCK_PARTY_TASKS[2], 0)]
+            DEMO_SUB_RAID.raidName,
+            DEMO_SUB_RAID.difficulty,
+            [getDemoSlot(MOCK_PARTY_TASKS[1], 0)]
         ),
     ];
 
@@ -442,8 +392,9 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                         raidName={raidName}
                         difficulty={p.difficulty}
                         gateDifficulties={p.gateDifficulties}
+                        isBonus={p.isBonus} bonusGates={p.bonusGates}
                         gates={p.gates}
-                        goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", !!p.isBonus) : null}
+                        goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", p) : null}
                         isAssigned={isAssigned}
                         assignedGroups={options?.assignedGroupsByChar?.[c.name]?.[raidName] ?? []}
                         onToggleGate={(gate) => {
@@ -538,33 +489,20 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         const [activeAccountId, setActiveAccountId] = useState<string | null>("demo-account-1");
         const [isAddAccountOpen, setIsAddAccountOpen] = useState(false);
         const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
-        const [assignedRaids, setAssignedRaids] = useState<Set<string>>(
-            () => new Set([
-                `${MOCK_MY_USER_ID}-데모캐릭_본캐::카멘`,
-                `${MOCK_OTHER_USER_ID_B}-파티원B_본캐::베히모스`,
-            ])
-        );
+        const [fixedGroups, setFixedGroups] = useState(DEMO_FIXED_GROUPS);
+        const [tempGroups, setTempGroups] = useState(DEMO_TEMP_GROUPS);
+        const assignedRaids = useMemo(() => getAssignedRaidsFromGroups([...fixedGroups, ...tempGroups]), [fixedGroups, tempGroups]);
         const [memoTarget, setMemoTarget] = useState<{
             memberUserId: string;
             charName: string;
             currentMemo: string;
         } | null>(null);
 
-        const toggleAssignedRaid = (key: string) => {
-            setAssignedRaids((prev) => {
-                const next = new Set(prev);
-                if (next.has(key)) next.delete(key);
-                else next.add(key);
-                return next;
-            });
-        };
-
         // 🔥 통합 보기를 위한 가상의 currentAccount 생성 로직
         const isAllView = activeAccountId === "ALL";
         const currentAccount = useMemo(() => {
             if (isAllView) {
-                const allRoster = accounts.flatMap(a => a.summary?.roster || []);
-                const uniqueRoster = Array.from(new Map(allRoster.map(item => [item.name, item])).values());
+                const uniqueRoster = mergeAccountRosters(accounts.map(a => a.summary?.roster ?? []));
                 uniqueRoster.sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
 
                 return {
@@ -572,7 +510,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                     nickname: "통합 보기 (모든 계정)",
                     summary: {
                         name: "통합 보기",
-                        roster: uniqueRoster,
+                        source: "combined", roster: uniqueRoster,
                     },
                     isSelected: true,
                 } as SavedAccount;
@@ -611,8 +549,8 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                     const fakeSummary: CharacterSummary = {
                         ...baseSummaryProps,
                         roster: [
-                            { name: trimmed, itemLevel: "1640.00", itemLevelNum: 1640, serverName: "카마인", className: "무도가" },
-                            { name: `${trimmed}부캐`, itemLevel: "1580.00", itemLevelNum: 1580, serverName: "카마인", className: "전사" }
+                            { name: trimmed, itemLevel: "1790.00", itemLevelNum: 1790, combatPower: "9200", server: "카마인", className: "무도가" },
+                            { name: `${trimmed}부캐`, itemLevel: "1750.00", itemLevelNum: 1750, combatPower: "4900", server: "카마인", className: "전사" }
                         ]
                     } as unknown as CharacterSummary;
 
@@ -631,12 +569,14 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
 
                     setPartyTasks(prev => {
                         if (!prev) return prev;
-                        const nextGold = Object.fromEntries(fakeSummary.roster.map((c, index) => [c.name, index < 6]));
+                        const setup = buildAutoSetupForRoster(fakeSummary.roster, {});
                         return prev.map(m => m.userId === myUserId ? {
                             ...m,
                             summary: fakeSummary,
                             nickname: trimmed,
-                            goldDesignatedByChar: nextGold,
+                            goldDesignatedByChar: { ...m.goldDesignatedByChar, ...setup.nextGoldByChar },
+                            prefsByChar: { ...m.prefsByChar, ...setup.nextPrefsByChar },
+                            visibleByChar: { ...m.visibleByChar, ...setup.nextVisibleByChar },
                             powerLockedByChar: {},
                         } : m);
                     });
@@ -738,8 +678,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         };
 
         const handleMyRefreshAccount = async () => {
-            if (!currentAccount || isAllView) return;
-            await handleCharacterSearch(currentAccount.nickname);
+            await handleMemberRefreshAccount(myUserId);
         };
 
         const handleMemberRefreshAccount = async (memberUserId: string) => {
@@ -791,7 +730,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
             }));
         };
 
-        const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, charCount: number, sort: RaidSortMode) => {
+        const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, options: RaidSetupOptions) => {
             if (!partyTasks) return;
             setPartyTasks(prev => prev!.map((m) => {
                 if (m.userId !== memberUserId) return m;
@@ -799,19 +738,16 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                 if (isMe && currentAccount?.summary?.roster) roster = currentAccount.summary.roster;
                 if (!roster.length) return m;
 
-                const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, m.prefsByChar ?? {}, charCount, sort);
-
-                const nextVisibleMerged: Record<string, boolean> = { ...(m.visibleByChar ?? {}) };
-                const nextGoldMerged: Record<string, boolean> = { ...(m.goldDesignatedByChar ?? {}) };
-                for (const c of roster) { nextVisibleMerged[c.name] = nextVisibleByChar[c.name] ?? false; }
-                for (const c of roster) { nextGoldMerged[c.name] = nextGoldByChar[c.name] ?? false; }
+                const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(
+                    roster, m.prefsByChar ?? {}, options.count, options.sort, options.scope
+                );
 
                 return {
                     ...m,
                     tableOrder: ["__empty_0"],
-                    prefsByChar: { ...(m.prefsByChar ?? {}), ...nextPrefsByChar },
-                    visibleByChar: nextVisibleMerged,
-                    goldDesignatedByChar: nextGoldMerged,
+                    prefsByChar: nextPrefsByChar,
+                    visibleByChar: { ...m.visibleByChar, ...nextVisibleByChar },
+                    goldDesignatedByChar: { ...m.goldDesignatedByChar, ...nextGoldByChar },
                 };
             }));
         };
@@ -1112,7 +1048,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                                 onReorderTable={handleMemberTableReorder}
                                                 onlyRemain={onlyRemain}
                                                 isCardView={isCardView}
-                                                onAutoSetup={(isMe: boolean, count: number, sort: RaidSortMode) => handleMemberAutoSetup(m.userId, isMe, count, sort)}
+                                                onAutoSetup={(isMe: boolean, options: RaidSetupOptions) => handleMemberAutoSetup(m.userId, isMe, options)}
                                                 onGateAllClear={() => handleMemberGateAllClear(m.userId)}
                                                 onOpenCharSetting={() => openMemberCharSetting(m)}
                                                 onRefreshAccount={myUserId === m.userId ? handleMyRefreshAccount : () => handleMemberRefreshAccount(m.userId)}
@@ -1129,7 +1065,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                                     setMemoTarget({ memberUserId: userId, charName, currentMemo: memo })
                                                 }
                                                 assignedRaids={assignedRaids}
-                                                partyAssignments={getDemoPartyAssignments(m.userId, party.id, party.name, assignedRaids)}
+                                                partyAssignments={getDemoPartyAssignments(m.userId, party.id, party.name, fixedGroups, tempGroups)}
                                             />
                                         );
                                     })}
@@ -1142,8 +1078,9 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                         key="demo-planner"
                                         partyId={party.id}
                                         partyTasks={partyTasks ?? []}
-                                        initialGroups={DEMO_FIXED_GROUPS}
-                                        initialOtherGroups={DEMO_TEMP_GROUPS}
+                                        initialGroups={fixedGroups}
+                                        onDemoSave={setFixedGroups}
+                                        initialOtherGroups={tempGroups}
                                         disablePersistence
                                         isTemporaryMode={false}
                                         onBulkToggleGate={(raidName, difficulty, gate, allGates, targets, targetState, gateDifficulties) => {
@@ -1169,8 +1106,9 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                         key="demo-temp-planner"
                                         partyId={party.id}
                                         partyTasks={partyTasks ?? []}
-                                        initialGroups={DEMO_TEMP_GROUPS}
-                                        initialOtherGroups={DEMO_FIXED_GROUPS}
+                                        initialGroups={tempGroups}
+                                        onDemoSave={setTempGroups}
+                                        initialOtherGroups={fixedGroups}
                                         disablePersistence
                                         isTemporaryMode
                                         onBulkToggleGate={(raidName, difficulty, gate, allGates, targets, targetState, gateDifficulties) => {
@@ -1198,6 +1136,12 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                     open={editOpen}
                                     onClose={() => setEditOpen(false)}
                                     character={editTarget.character}
+                                    boundOnly={(() => {
+                                        const member = partyTasks?.find(m => m.userId === editTarget.memberUserId);
+                                        const roster = (member?.userId === myUserId ? currentAccount?.summary : member?.summary)?.roster ?? [];
+                                        return resolveRosterGold(roster, member?.goldDesignatedByChar)
+                                            .modeFor(editTarget.charName) === "character-bound";
+                                    })()}
                                     initial={editInitial ?? undefined}
                                     onSave={handleSaveEdit}
                                 />
@@ -1308,116 +1252,21 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
     // ==============================================================================
     // 하위 컴포넌트들
     // ==============================================================================
-    const DEMO_PLANNER_GROUPS = [
-        {
-            key: `${MOCK_MY_USER_ID}-데모캐릭_본캐::카멘`,
-            raidName: "카멘",
-            difficulty: "하드",
-            character: "데모캐릭_본캐",
-            owner: "체험자 (나)",
-            time: "수요일 21:00",
-        },
-        {
-            key: `${MOCK_OTHER_USER_ID_B}-파티원B_본캐::베히모스`,
-            raidName: "베히모스",
-            difficulty: "노말",
-            character: "파티원B_본캐",
-            owner: "파티원 B",
-            time: "목요일 22:00",
-        },
-        {
-            key: `${MOCK_OTHER_USER_ID_A}-파티원A_본캐::에키드나`,
-            raidName: "에키드나",
-            difficulty: "노말",
-            character: "파티원A_본캐",
-            owner: "파티원 A",
-            time: "주말 자유",
-        },
-    ];
-
     function getDemoPartyAssignments(
-        userId: string,
-        partyId: number,
-        partyName: string,
-        assignedRaids: Set<string>
+        userId: string, partyId: number, partyName: string, fixed: RaidGroup[], temporary: RaidGroup[]
     ): PartyRaidAssignments {
         const assignments: PartyRaidAssignments = {};
-        for (const group of DEMO_PLANNER_GROUPS) {
-            if (!assignedRaids.has(group.key) || !group.key.startsWith(`${userId}-`)) continue;
-            const raids = assignments[group.character] ??= {};
-            const groups = raids[group.raidName] ??= [];
-            groups.push({
-                partyId,
-                partyName,
-                groupName: "레이드 그룹",
-                difficulty: group.difficulty,
-                mode: "planner",
-            });
+        for (const [mode, groups] of [["planner", fixed], ["temp_planner", temporary]] as const) {
+            for (const group of groups) {
+                for (const slot of group.slots) {
+                    if (!slot || slot.isGuest || slot.ownerId !== userId) continue;
+                    const raids = assignments[slot.name] ??= {};
+                    const entries = raids[group.raidName] ??= [];
+                    entries.push({ partyId, partyName, groupName: group.groupName, difficulty: group.difficulty, mode });
+                }
+            }
         }
         return assignments;
-    }
-
-    function DemoPlannerPanel({
-        mode,
-        assignedRaids,
-        onToggleAssignedRaid,
-    }: {
-        mode: "planner" | "temp_planner";
-        assignedRaids: Set<string>;
-        onToggleAssignedRaid: (key: string) => void;
-    }) {
-        const isTemporary = mode === "temp_planner";
-
-        return (
-            <div className="space-y-4">
-                <section className="rounded-xl border border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)] p-5 md:p-6">
-                    <div className="flex flex-col md:flex-row md:items-center md:justify-between gap-3">
-                        <div>
-                            <p className="text-xs font-bold text-[#5B69FF]">
-                                {isTemporary ? "TEMPORARY PLANNER" : "RAID PLANNER"}
-                            </p>
-                            <h2 className="mt-1 text-xl font-bold text-white">
-                                {isTemporary ? "자율편성 그룹 데모" : "레이드 그룹 데모"}
-                            </h2>
-                            <p className="mt-2 text-sm text-gray-400 leading-6 break-keep">
-                                실제 파티 화면에서는 이 탭에서 레이드 그룹을 만들고 캐릭터를 편성합니다.
-                                데모에서는 아래 버튼으로 편성 상태를 켜고 끄며 숙제 카드와 표의 편성 표시를 확인할 수 있습니다.
-                            </p>
-                        </div>
-                        <div className="rounded-lg bg-[var(--overlay-ink)]/[0.04] border border-[var(--overlay-ink)]/10 px-3 py-2 text-xs text-gray-400">
-                            편성됨 {assignedRaids.size}개
-                        </div>
-                    </div>
-                </section>
-
-                <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-                    {DEMO_PLANNER_GROUPS.map((group) => {
-                        const active = assignedRaids.has(group.key);
-                        return (
-                            <article key={group.key} className={`rounded-xl border p-5 transition-colors ${active ? "border-[#5B69FF]/50 bg-[#5B69FF]/10" : "border-[var(--overlay-ink)]/5 bg-[var(--surface-16181d)]"}`}>
-                                <div className="flex items-start justify-between gap-3">
-                                    <div>
-                                        <div className="flex items-center gap-2">
-                                            <span className="text-lg font-bold text-white">{group.raidName}</span>
-                                            <span className="rounded bg-[var(--overlay-ink)]/10 px-2 py-0.5 text-[11px] text-gray-300">{group.difficulty}</span>
-                                        </div>
-                                        <p className="mt-2 text-sm text-gray-400">{group.character}</p>
-                                        <p className="mt-1 text-xs text-gray-500">{group.owner} · {isTemporary ? "임시 편성" : group.time}</p>
-                                    </div>
-                                    <button
-                                        type="button"
-                                        onClick={() => onToggleAssignedRaid(group.key)}
-                                        className={`rounded-lg px-3 py-2 text-xs font-bold transition-colors ${active ? "bg-[#5B69FF] text-white" : "bg-[var(--overlay-ink)]/5 text-gray-300 hover:bg-[var(--overlay-ink)]/10"}`}
-                                    >
-                                        {active ? "편성 해제" : "편성하기"}
-                                    </button>
-                                </div>
-                            </article>
-                        );
-                    })}
-                </div>
-            </div>
-        );
     }
 
     function SortableStripWrapper({ id, children }: any) {
@@ -1460,7 +1309,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         const visibleRoster = baseSummary?.roster?.filter((c: any) => member.visibleByChar?.[c.name] ?? true) ?? [];
         const defaultSortedRoster = useMemo(() => [...visibleRoster].sort((a: any, b: any) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0)), [visibleRoster]);
         const effectiveGold = useMemo(
-        () => resolveGoldDesignations(baseSummary?.roster ?? [], member.goldDesignatedByChar),
+        () => resolveRosterGold(baseSummary?.roster ?? [], member.goldDesignatedByChar),
         [baseSummary?.roster, member.goldDesignatedByChar],
     );
 
@@ -1526,7 +1375,8 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
             <div className="grid grid-cols-1 gap-4 sm:gap-1 rounded-none sm:rounded-lg border-x-0 sm:border border-y sm:border-y border-[var(--overlay-ink)]/10 px-3 sm:px-4 py-3 sm:py-4 relative">
                 <PartyMemberSummaryBar member={member} summary={memberSummary}>
                     <PartyMemberActions
-                        onAutoSetup={withEditAuth((count: number, sort: RaidSortMode) => onAutoSetup(isMe, count, sort))}
+                        roster={baseSummary?.roster ?? []}
+                        onAutoSetup={withEditAuth((options: RaidSetupOptions) => onAutoSetup(isMe, options))}
                         onGateAllClear={withEditAuth(onGateAllClear)}
                         onOpenCharSetting={withEditAuth(onOpenCharSetting)}
                         onRefreshAccount={withEditAuth(async () => { await onRefreshAccount(); })}
@@ -1545,7 +1395,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                         const toggleWrapper = withEditAuth((rName: string, gate: number, curG: number[], allG: number[]) => onToggleGate(c.name, rName, gate, curG, allG));
                                         const tasksAll = buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: false,
-                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
+                                            goldMode: effectiveGold.modeFor(c.name),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,
@@ -1553,7 +1403,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                         });
                                         const tasksShown = onlyRemain ? buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: true,
-                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
+                                            goldMode: effectiveGold.modeFor(c.name),
                                             assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
                                             ownerId: member.userId,
@@ -1749,7 +1599,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         );
     }
 
-    function PartyMemberActions({ onAutoSetup, onGateAllClear, onOpenCharSetting, onRefreshAccount, isExpanded, onToggleExpand, isAllView }: any) {
+    function PartyMemberActions({ roster, onAutoSetup, onGateAllClear, onOpenCharSetting, onRefreshAccount, isExpanded, onToggleExpand, isAllView }: any) {
         const [isMenuOpen, setIsMenuOpen] = useState(false);
         const menuRef = useRef<HTMLDivElement>(null);
         const [isRefreshing, setIsRefreshing] = useState(false);
@@ -1757,15 +1607,8 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
         const [autoSetupConfirmOpen, setAutoSetupConfirmOpen] = useState(false);
         const [showAllViewWarning, setShowAllViewWarning] = useState(false);
 
-        const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
-        try { return readRaidSortMode(localStorage.getItem("raidTaskAutoSetupSortType")); } catch { return "trade"; }
-    });
-    const [autoSetupCharCount, setAutoSetupCharCount] = useState<number>(() => {
-            if (typeof window === "undefined") return 6;
-            try { return localStorage.getItem("raidTaskAutoSetupCount") ? Number(localStorage.getItem("raidTaskAutoSetupCount")) : 6; } catch { return 6; }
-        });
-
-        useEffect(() => { try { localStorage.setItem("raidTaskAutoSetupCount", String(autoSetupCharCount)); } catch { } }, [autoSetupCharCount]);
+        const raidSetup = useRaidSetupOptions();
+        const targetLabel = setupTargetLabel(roster, raidSetup.options);
 
         useEffect(() => {
             function handleClickOutside(event: MouseEvent) {
@@ -1818,7 +1661,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                         <div className={`p-1.5 rounded-lg ${isAllView ? 'bg-gray-500/10 text-gray-400' : 'bg-indigo-500/10 text-indigo-400'}`}><Wand2 className="w-4 h-4" /></div>
                                         <div className="flex flex-col justify-center">
                                             <span className={`block text-sm font-medium ${isAllView ? 'text-gray-500' : 'text-gray-200'}`}>자동 세팅</span>
-                                            <span className="block text-[10px] text-gray-500 mt-0.5">상위 {autoSetupCharCount}캐릭 세팅</span>
+                                            <span className="block text-[10px] text-gray-500 mt-0.5">{targetLabel} 세팅</span>
                                         </div>
                                     </button>
                                     {!isAllView && (
@@ -1830,11 +1673,7 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                                                 <h4 className="text-xs font-bold text-white">자동 세팅 설정</h4>
                                                 <button onClick={(e) => { e.stopPropagation(); setShowAutoSetupSettings(false); }} className="text-gray-400 hover:text-white"><X className="w-4 h-4" /></button>
                                             </div>
-                                            <div className="flex items-center justify-between gap-4 mb-4">
-                                                <span className="text-[11px] text-gray-400">적용할 캐릭터 수</span>
-                                                <input type="number" min={1} max={24} value={autoSetupCharCount} onChange={(e) => setAutoSetupCharCount(Number(e.target.value))} className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md text-xs text-center text-white" />
-                                            </div>
-                                            <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
+                                            <RaidSetupFields roster={roster} setup={raidSetup} />
                                             <button onClick={(e) => { e.stopPropagation(); setAutoSetupConfirmOpen(true); setShowAutoSetupSettings(false); setIsMenuOpen(false); }} className="w-full py-2 bg-[#5B69FF] text-white text-[11px] font-bold rounded-lg">적용하기</button>
                                         </div>
                                     )}
@@ -1866,10 +1705,10 @@ import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedG
                         <div className="w-full max-w-sm p-6 text-center bg-[var(--surface-1e2028)] border border-[var(--overlay-ink)]/10 rounded-2xl">
                             <AlertTriangle className="h-7 w-7 text-yellow-500 mx-auto mb-4" />
                             <h3 className="text-lg font-bold text-white mb-2">자동 세팅을 진행하시겠습니까?</h3>
-                            <p className="text-sm text-gray-400 mb-6">모두 초기화되고 새로 덮어씌워집니다.</p>
+                            <RaidSetupConfirmation roster={roster} options={raidSetup.options} />
                             <div className="flex gap-3">
                                 <button onClick={() => setAutoSetupConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--overlay-ink)]/5 text-gray-300">취소</button>
-                                <button onClick={() => { onAutoSetup(autoSetupCharCount, autoSetupSortType); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] text-white">적용하기</button>
+                                <button onClick={() => { onAutoSetup(raidSetup.options); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] text-white">적용하기</button>
                             </div>
                         </div>
                     </div>

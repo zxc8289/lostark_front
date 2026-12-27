@@ -1,4 +1,5 @@
 "use client";
+import { isGateBonusSelected, isRaidBonusAvailable } from "@/app/lib/tasks/raid-reward-policy";
 import { difficultyTone, masterStyle } from "@/app/lib/tasks/raid-display";
 
 import React, { useMemo } from "react";
@@ -16,6 +17,7 @@ type Props = {
     gates: number[];
     allGates?: number[];
     isBonus?: boolean;
+    bonusGates?: number[];
     goldLabel?: string | null;
     onToggleGate?: (gate: number, nextChecked: boolean) => void;
     disabled?: boolean;
@@ -48,6 +50,7 @@ export default function TaskCard({
     allGates,
     goldLabel,
     isBonus,
+    bonusGates,
     onToggleGate,
     disabled,
     assignedGroups = [],
@@ -127,7 +130,7 @@ export default function TaskCard({
                                 ) : (
                                     g
                                 )}
-                                {isBonus && <RaidBonusLabel />}
+                                {isRaidBonusAvailable(raidName) && isGateBonusSelected({ isBonus, bonusGates }, g) && <RaidBonusLabel />}
                                 <RaidModeLabel raidName={raidName} difficulty={gateDifficulty} gateIndex={g} />
                             </button>
                         );

@@ -57,6 +57,7 @@ type RaidPlannerTabProps = {
     initialGroups?: RaidGroup[];
     initialOtherGroups?: RaidGroup[];
     disablePersistence?: boolean;
+    onDemoSave?: (groups: RaidGroup[]) => void;
     onBulkToggleGate?: (
         raidName: string,
         difficulty: string,
@@ -145,6 +146,7 @@ export default function RaidPlannerTab({
     initialGroups,
     initialOtherGroups,
     disablePersistence = false,
+    onDemoSave,
     onBulkToggleGate,
     onPlannerUpdate,
     realtimeUpdate,
@@ -390,14 +392,18 @@ export default function RaidPlannerTab({
     }, [realtimeUpdate?.updatedAt]);
 
     const postGroups = useCallback(async (payload: RaidGroup[]) => {
-        if (disablePersistence || !partyId) return;
+        if (disablePersistence) {
+            onDemoSave?.(payload);
+            return;
+        }
+        if (!partyId) return;
         const res = await fetch(apiEndpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({ groups: payload }),
         });
         if (!res.ok) throw new Error((await res.json().catch(() => null))?.message ?? "편성 저장에 실패했습니다.");
-    }, [apiEndpoint, disablePersistence, partyId]);
+    }, [apiEndpoint, disablePersistence, onDemoSave, partyId]);
 
     const applyGroupChange = async (next: RaidGroup[]) => {
         setGroups(next);

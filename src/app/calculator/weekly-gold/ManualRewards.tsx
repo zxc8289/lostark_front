@@ -2,15 +2,15 @@
 
 import { useState } from "react";
 import { WINTER_RAIDS } from "@/server/data/raids";
-import { getRaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { weeklyGoldModes } from "@/app/lib/calculators/weekly-gold";
 
-type Row = { id: string; name: string; earnsGold: boolean };
+type Row = { server?: string; id: string; name: string; earnsGold: boolean };
 type Entry = { raid?: string; gold?: string; bound?: string };
 export default function ManualRewards({characters, limited}: {characters: Row[]; limited: boolean}) {
     const [entries, setEntries] = useState<Record<string, Entry>>({});
-    const designated = characters.filter(c => c.earnsGold).slice(0, 6);
+    const modeFor = weeklyGoldModes(characters, limited);
     const rows = characters.map(c => {
-        const mode = getRaidGoldMode(!limited || designated.includes(c), designated.length);
+        const mode = modeFor(c.id);
         const raids = [0,1].map(slot => entries[c.id + "-" + slot] ?? {});
         const gold = mode === "standard" ? raids.reduce((sum,e) => sum + Number(e.gold || 0), 0) : 0;
         const bound = mode === "none" ? 0 : raids.reduce((sum,e) => sum + Number(e.bound || 0), 0);
@@ -24,7 +24,7 @@ export default function ManualRewards({characters, limited}: {characters: Row[];
             <span>합계 {(sum("gold") + sum("bound")).toLocaleString()} G</span>
         </div>
         {rows.map(row => <fieldset key={row.id} className="space-y-2 border-t border-gray-700 pt-3">
-            <div className="flex justify-between"><strong>{row.name}</strong>
+            <div className="flex justify-between"><strong>{row.server && row.server + " · "}{row.name}</strong>
                 <span>{row.mode === "none" ? "미지정" : row.mode === "character-bound" ? "캐릭터 귀속" : "골드 지정"} · {(row.gold + row.bound).toLocaleString()} G</span>
             </div>
             {row.mode !== "none" && row.raids.map((entry, slot) => {

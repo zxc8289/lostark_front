@@ -1,11 +1,11 @@
 // src/app/party-tasks/[partyId]/page.tsx
 "use client";
 import { checkedTask } from "@/app/lib/tasks/planner";
-import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
+import type { RaidSetupOptions } from "@/app/lib/tasks/raid-utils";
 
-import RaidPriority from "@/app/components/tasks/RaidPriority";
+import RaidSetupFields, { RaidSetupConfirmation, setupTargetLabel, useRaidSetupOptions } from "@/app/components/tasks/RaidSetupOptions";
 
-import { resolveGoldDesignations, getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
+import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGoldRaids, type RaidGoldMode } from "@/app/lib/tasks/raid-reward-policy";
 
 import {
     useEffect,
@@ -332,8 +332,8 @@ function buildTasksForCharacter(
                     difficulty={p.difficulty}
                     gateDifficulties={p.gateDifficulties}
                     gates={p.gates}
-                    isBonus={p.isBonus && isRaidBonusAvailable(raidName)}
-                    goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", !!p.isBonus) : null}
+                    isBonus={p.isBonus} bonusGates={p.bonusGates}
+                    goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, gatesDef, options?.goldMode ?? "none", p) : null}
                     isAssigned={isAssigned}
                     assignedGroups={options?.assignedGroupsByChar?.[c.name]?.[raidName] ?? []}
                     onToggleGate={(gate) => {
@@ -490,16 +490,14 @@ export default function PartyDetailPage() {
     const currentAccount = useMemo(() => {
         if (activeAccountId === "ALL") {
             // 모든 계정의 캐릭터를 하나의 배열로 합칩니다.
-            const allRoster = accounts.flatMap(a => a.summary?.roster || []);
-            // 중복 제거 (이름 기준, 만약 동일 캐릭터가 여러 계정에 있을 경우 방지)
-            const uniqueRoster = Array.from(new Map(allRoster.map(item => [item.name, item])).values());
+            const uniqueRoster = mergeAccountRosters(accounts.map(a => a.summary?.roster ?? []));
 
             return {
                 id: "ALL",
                 nickname: "모두 보기",
                 summary: {
                     name: "모두 보기",
-                    roster: uniqueRoster, // 합쳐진 로스터 적용
+                    source: "combined", roster: uniqueRoster, // 합쳐진 로스터 적용
                 },
                 isSelected: true,
             } as SavedAccount;
@@ -1537,14 +1535,11 @@ export default function PartyDetailPage() {
 
 
 
-    const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, sortType: RaidSortMode = "trade") => {
+    const handleMemberAutoSetup = (memberUserId: string, isMe: boolean, options: RaidSetupOptions) => {
         if (!party || !partyTasks) return;
 
         const partyIdNum = party.id;
         const RESET_TABLE_ORDER = ["__empty_0"];
-
-        const savedCount = typeof window !== "undefined" ? localStorage.getItem("raidTaskAutoSetupCount") : null;
-        const charCount = savedCount ? Number(savedCount) : 6;
 
         const next: PartyMemberTasks[] = partyTasks.map((m) => {
             if (m.userId !== memberUserId) return m;
@@ -1557,31 +1552,14 @@ export default function PartyDetailPage() {
 
 
             const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(
-                roster, m.prefsByChar ?? {}, charCount, sortType // ✨ sortType 인자 추가
+                roster, m.prefsByChar ?? {}, options.count, options.sort, options.scope
             );
-
-
-            const nextVisibleMerged: Record<string, boolean> = {
-                ...(m.visibleByChar ?? {}),
-            };
-            const nextGoldMerged: Record<string, boolean> = { ...(m.goldDesignatedByChar ?? {}) }; // ✅ 추가
-
-            for (const c of roster) {
-                const name = c.name;
-                nextVisibleMerged[name] = nextVisibleByChar[name] ?? false;
-                nextGoldMerged[name] = nextGoldByChar[name] ?? false; // ✅ 추가
-            }
-
-            const nextPrefsMerged: Record<string, CharacterTaskPrefs> = {
-                ...(m.prefsByChar ?? {}),
-                ...nextPrefsByChar,
-            };
 
             return {
                 ...m,
-                prefsByChar: { ...(m.prefsByChar ?? {}), ...nextPrefsByChar },
-                visibleByChar: nextVisibleMerged,
-                goldDesignatedByChar: nextGoldMerged, // ✅ 추가
+                prefsByChar: nextPrefsByChar,
+                visibleByChar: { ...m.visibleByChar, ...nextVisibleByChar },
+                goldDesignatedByChar: { ...m.goldDesignatedByChar, ...nextGoldByChar }, // ✅ 추가
                 tableOrder: RESET_TABLE_ORDER,
             };
         });
@@ -2493,7 +2471,7 @@ export default function PartyDetailPage() {
                                                 onReorderTable={handleMemberTableReorder}
                                                 onlyRemain={onlyRemain}
                                                 isCardView={isCardView}
-                                                onAutoSetup={(isMe, sortType) => handleMemberAutoSetup(m.userId, isMe, sortType)}
+                                                onAutoSetup={(isMe, options) => handleMemberAutoSetup(m.userId, isMe, options)}
                                                 onGateAllClear={() => handleMemberGateAllClear(m.userId)}
                                                 onOpenCharSetting={() => openMemberCharSetting(m)}
                                                 onRefreshAccount={myUserId === m.userId ? handleMyRefreshAccount : () => handleMemberRefreshAccount(m.userId)}
@@ -2562,8 +2540,8 @@ export default function PartyDetailPage() {
                     boundOnly={(() => {
                         const member = partyTasks?.find(m => m.userId === editTarget.memberUserId);
                         const roster = (member?.userId === myUserId ? currentAccount?.summary : member?.summary)?.roster ?? [];
-                        const names = resolveGoldDesignations(roster, member?.goldDesignatedByChar);
-                        return getRaidGoldMode(names.has(editTarget.charName), names.size) === "character-bound";
+                        const gold = resolveRosterGold(roster, member?.goldDesignatedByChar);
+                        return gold.modeFor(editTarget.charName) === "character-bound";
                     })()}
                                     initial={editInitial ?? undefined}
                                     onSave={handleSaveEdit}
@@ -2983,7 +2961,7 @@ function PartyMemberBlock({
     currentAccount: SavedAccount | null;
     onlyRemain: boolean;
     isCardView: boolean;
-    onAutoSetup: (isMe: boolean, sortType: RaidSortMode) => void;
+    onAutoSetup: (isMe: boolean, options: RaidSetupOptions) => void;
     onGateAllClear: () => void;
     onOpenCharSetting: () => void;
     onToggleGate: (userId: string, charName: string, raidName: string, gate: number, currentGates: number[], allGates: number[]) => void;
@@ -3064,7 +3042,7 @@ function PartyMemberBlock({
     );
 
     const effectiveGold = useMemo(
-        () => resolveGoldDesignations(baseSummary?.roster ?? [], member.goldDesignatedByChar),
+        () => resolveRosterGold(baseSummary?.roster ?? [], member.goldDesignatedByChar),
         [baseSummary?.roster, member.goldDesignatedByChar],
     );
 
@@ -3267,7 +3245,8 @@ function PartyMemberBlock({
         <div className="grid grid-cols-1 gap-4 sm:gap-1 rounded-none sm:rounded-lg border-x-0 sm:border border-y sm:border-y border-[var(--overlay-ink)]/10 px-3 sm:px-4 py-3 sm:py-4 relative">
             <PartyMemberSummaryBar member={member} summary={memberSummary}>
                 <PartyMemberActions
-                    onAutoSetup={withEditAuth((sortType: RaidSortMode) => onAutoSetup(isMe, sortType))}
+                    roster={baseSummary?.roster ?? []}
+                    onAutoSetup={withEditAuth((options: RaidSetupOptions) => onAutoSetup(isMe, options))}
                     onGateAllClear={withEditAuth(onGateAllClear)}
                     onOpenCharSetting={withEditAuth(onOpenCharSetting)}
                     onRefreshAccount={withEditAuth(async () => { await onRefreshAccount(); })}
@@ -3289,7 +3268,7 @@ function PartyMemberBlock({
 
                                     const tasksAll = buildTasksForCharacter(c, filteredPrefs, {
                                         onlyRemain: false,
-                                        goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
+                                        goldMode: effectiveGold.modeFor(c.name),
                                         onToggleGate: toggleWrapper,
                                         assignedRaids: assignedRaids,
                                         assignedGroupsByChar: partyAssignments,
@@ -3298,7 +3277,7 @@ function PartyMemberBlock({
                                     const tasksShown = onlyRemain
                                         ? buildTasksForCharacter(c, filteredPrefs, {
                                             onlyRemain: true,
-                                            goldMode: getRaidGoldMode(effectiveGold.has(c.name), effectiveGold.size),
+                                            goldMode: effectiveGold.modeFor(c.name),
                                             onToggleGate: toggleWrapper,
                                             assignedRaids: assignedRaids,
                                             assignedGroupsByChar: partyAssignments,
@@ -3604,7 +3583,6 @@ function PartyMemberSummaryBar({
                                 : "text-gray-400",
                         ].join(" ")}
                     >
-                        {summary.pendingBoundGold && <span className="mr-1 text-[10px]">일부 확인 중</span>}
                                 <AnimatedNumber
                             value={
                                 memberAllCleared
@@ -3626,7 +3604,8 @@ function PartyMemberSummaryBar({
 }
 
 type PartyMemberActionsProps = {
-    onAutoSetup: (sortType: RaidSortMode) => void;
+    roster: RosterCharacter[];
+    onAutoSetup: (options: RaidSetupOptions) => void;
     onGateAllClear: () => void;
     onOpenCharSetting: () => void;
     onRefreshAccount: () => Promise<void> | void;
@@ -3636,6 +3615,7 @@ type PartyMemberActionsProps = {
 };
 
 function PartyMemberActions({
+    roster,
     onAutoSetup,
     onGateAllClear,
     onOpenCharSetting,
@@ -3651,34 +3631,8 @@ function PartyMemberActions({
     const [autoSetupConfirmOpen, setAutoSetupConfirmOpen] = useState(false);
     const [showAllViewWarning, setShowAllViewWarning] = useState(false);
 
-    const [autoSetupCharCount, setAutoSetupCharCount] = useState<number>(() => {
-        if (typeof window === "undefined") return 6;
-        try {
-            const saved = localStorage.getItem("raidTaskAutoSetupCount");
-            return saved ? Number(saved) : 6;
-        } catch {
-            return 6;
-        }
-    });
-    const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
-        if (typeof window === "undefined") return "trade";
-        try {
-            const saved = localStorage.getItem("raidTaskAutoSetupSortType");
-            return readRaidSortMode(saved);
-        } catch {
-            return "trade";
-        }
-    });
-
-    useEffect(() => {
-        try { localStorage.setItem("raidTaskAutoSetupSortType", autoSetupSortType); } catch { }
-    }, [autoSetupSortType]);
-
-    useEffect(() => {
-        try {
-            localStorage.setItem("raidTaskAutoSetupCount", String(autoSetupCharCount));
-        } catch { }
-    }, [autoSetupCharCount]);
+    const raidSetup = useRaidSetupOptions();
+    const targetLabel = setupTargetLabel(roster, raidSetup.options);
 
     useEffect(() => {
         function handleClickOutside(event: MouseEvent) {
@@ -3756,7 +3710,7 @@ function PartyMemberActions({
                                     </div>
                                     <div className="flex flex-col justify-center">
                                         <span className={`block text-sm font-medium leading-tight ${isAllView ? 'text-gray-500' : 'text-gray-200'}`}>자동 세팅</span>
-                                        <span className="block text-[10px] text-gray-500 mt-0.5 leading-tight">상위 {autoSetupCharCount}캐릭 세팅</span>
+                                        <span className="block text-[10px] text-gray-500 mt-0.5 leading-tight">{targetLabel} 세팅</span>
                                     </div>
                                 </button>
 
@@ -3781,23 +3735,7 @@ function PartyMemberActions({
                                                 <X className="w-4 h-4" />
                                             </button>
                                         </div>
-                                        <div className="flex items-center justify-between gap-4 mb-4">
-                                            <span className="text-[11px] text-gray-400">적용할 캐릭터 수</span>
-
-                                            <input
-                                                type="number" min={1} max={24}
-                                                value={autoSetupCharCount}
-                                                onChange={(e) => setAutoSetupCharCount(Number(e.target.value))}
-                                                className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md px-1 text-xs text-center text-white focus:outline-none focus:border-[#5B69FF] appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                            />
-                                        </div>
-
-                                        {/* ✨ 새롭게 추가된 정렬 기준 선택 UI */}
-                                        <div className="space-y-1.5 mb-5">
-                                            <span className="text-[11px] text-gray-400 block">레이드 우선순위</span>
-                                            <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
-                                        </div>
-
+                                        <RaidSetupFields roster={roster} setup={raidSetup} />
                                         {/* 적용하기 버튼 */}
                                         <button
                                             onClick={(e) => {
@@ -3880,10 +3818,7 @@ function PartyMemberActions({
                                 <AlertTriangle className="h-7 w-7" />
                             </div>
                             <h3 className="text-lg font-bold text-white mb-2">자동 세팅을 진행하시겠습니까?</h3>
-                            <p className="text-sm text-gray-400 leading-relaxed mb-6">
-                                선택한 기준으로 레이드를 다시 구성합니다.<br />
-                  이미 체크한 관문 기록은 유지됩니다.
-                </p>
+                            <RaidSetupConfirmation roster={roster} options={raidSetup.options} />
                             <div className="flex gap-3">
                                 <button
                                     onClick={() => setAutoSetupConfirmOpen(false)}
@@ -3893,7 +3828,7 @@ function PartyMemberActions({
                                 </button>
                                 <button
                                     onClick={() => {
-                                        onAutoSetup(autoSetupSortType);
+                                        onAutoSetup(raidSetup.options);
                                         setAutoSetupConfirmOpen(false);
                                     }}
                                     className="flex-1 py-3 rounded-xl bg-[#5B69FF] hover:bg-[#4A57E6] text-white font-bold transition-colors text-sm"

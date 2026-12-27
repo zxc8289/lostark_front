@@ -1,7 +1,8 @@
 "use client";
-import { readRaidSortMode, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
+import { RaidSetupConfirmation, useRaidSetupOptions } from "@/app/components/tasks/RaidSetupOptions";
 
-import { getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, isRaidBonusAvailable, resolveGoldDesignations } from "@/app/lib/tasks/raid-reward-policy";
+import { DEMO_ROSTER, DEMO_SETUP } from "@/app/lib/tasks/demo-roster";
+import { getRaidCardGold, getRaidGoldMode, getSelectedGoldRaids, mergeAccountRosters, resolveRosterGold } from "@/app/lib/tasks/raid-reward-policy";
 import { getSelectedRaidGates } from "@/app/lib/tasks/raid-gates";
 
 import { FormEvent, useEffect, useMemo, useState } from "react";
@@ -36,54 +37,15 @@ import GeneralTaskTab from "../components/tasks/tabs/my-tasks/GeneralTaskTab";
 import WeeklyIncomeTab from "../components/tasks/tabs/my-tasks/WeeklyIncomeTab";
 
 const DEMO_ACCOUNT_ID = "__demo__";
-const DEMO_RAIDS = [
-  { name: "벨가르딘", difficulty: "나메" },
-  { name: "세르카", difficulty: "나메" },
-  { name: "지평의 성당", difficulty: "마스터" },
-] as const;
-
-function buildDemoPrefsByChar(charNames: string[]): Record<string, CharacterTaskPrefs> {
-  const result: Record<string, CharacterTaskPrefs> = {};
-  for (const name of charNames) {
-
-    const raidsObj: CharacterTaskPrefs["raids"] = {};
-    for (const raid of DEMO_RAIDS) {
-      if (!raidInformation[raid.name]) continue;
-
-      raidsObj[raid.name] = {
-        enabled: true,
-        difficulty: raid.difficulty,
-        gates: [],
-        isBonus: false,
-        isGold: raid.name !== "지평의 성당",
-      };
-    }
-
-    result[name] = {
-      raids: raidsObj,
-      order: DEMO_RAIDS.filter((raid) => raidInformation[raid.name]).map((raid) => raid.name),
-    };
-  }
-
-  return result;
-}
-
-const DEMO_ROSTER: RosterCharacter[] = [
-  { name: "샘플워로드", className: "워로드", server: "루페온", itemLevel: "1800.00", itemLevelNum: 1800, image: null } as any as RosterCharacter,
-  { name: "샘플소서리스", className: "소서리스", server: "루페온", itemLevel: "1790.00", itemLevelNum: 1790, image: null } as any as RosterCharacter,
-  { name: "샘플바드", className: "바드", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플기상술사", className: "기상술사", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플건슬링어", className: "건슬링어", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-  { name: "샘플블레이드", className: "블레이드", server: "루페온", itemLevel: "1780.00", itemLevelNum: 1780, image: null } as any as RosterCharacter,
-];
-
-const DEMO_CHAR_NAMES = DEMO_ROSTER.map((c) => c.name);
-const DEMO_PREFS_BY_CHAR = buildDemoPrefsByChar(DEMO_CHAR_NAMES);
-const DEMO_VISIBLE_BY_CHAR = Object.fromEntries(DEMO_CHAR_NAMES.map((n) => [n, true])) as Record<string, boolean>;
-
 const DEMO_SUMMARY: CharacterSummary = {
-  roster: DEMO_ROSTER,
-} as any as CharacterSummary;
+  name: "샘플워로드", source: "demo", roster: DEMO_ROSTER,
+};
+
+const {
+  nextPrefsByChar: DEMO_PREFS_BY_CHAR,
+  nextVisibleByChar: DEMO_VISIBLE_BY_CHAR,
+  nextGoldByChar: DEMO_GOLD_BY_CHAR,
+} = DEMO_SETUP;
 
 type SavedFilters = {
   onlyRemain?: boolean;
@@ -146,25 +108,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     return typeof saved?.isDragEnabled === "boolean" ? saved.isDragEnabled : false;
   });
 
-  const [autoSetupCharCount, setAutoSetupCharCount] = useState<number>(() => {
-    if (typeof window === "undefined") return 6;
-    try {
-      const saved = localStorage.getItem("raidTaskAutoSetupCount");
-      return saved ? Number(saved) : 6;
-    } catch {
-      return 6;
-    }
-  });
-
-  const [autoSetupSortType, setAutoSetupSortType] = useState<RaidSortMode>(() => {
-    if (typeof window === "undefined") return "trade";
-    try {
-      const saved = localStorage.getItem("raidTaskAutoSetupSortType");
-      return readRaidSortMode(saved);
-    } catch {
-      return "trade";
-    }
-  });
+  const raidSetup = useRaidSetupOptions();
 
   const wsContext = useGlobalWebSocket();
   const ws = wsContext?.ws;
@@ -202,14 +146,13 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
   const isAllView = activeAccountId === "ALL";
   const effectiveAccount = useMemo(() => {
     if (isAllView) {
-      const allRoster = accounts.flatMap(a => a.summary?.roster || []);
-      const uniqueRoster = Array.from(new Map(allRoster.map(item => [item.name, item])).values());
+      const uniqueRoster = mergeAccountRosters(accounts.map(a => a.summary?.roster ?? []));
       uniqueRoster.sort((a, b) => (b.itemLevelNum ?? 0) - (a.itemLevelNum ?? 0));
 
       return {
         id: "ALL",
         nickname: "모두 보기",
-        summary: { name: "모두 보기", roster: uniqueRoster },
+        summary: { name: "모두 보기", source: "combined", roster: uniqueRoster },
         isSelected: true,
       } as SavedAccount;
     }
@@ -246,7 +189,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
   const [demoEnabled, setDemoEnabled] = useState(true);
   const [demoPrefsByChar, setDemoPrefsByChar] = useState<Record<string, CharacterTaskPrefs>>(() => DEMO_PREFS_BY_CHAR);
   const [demoVisibleByChar, setDemoVisibleByChar] = useState<Record<string, boolean>>(() => DEMO_VISIBLE_BY_CHAR);
-  const [demoGoldDesignatedByChar, setDemoGoldDesignatedByChar] = useState<Record<string, boolean>>(() => DEMO_VISIBLE_BY_CHAR);
+  const [demoGoldDesignatedByChar, setDemoGoldDesignatedByChar] = useState<Record<string, boolean>>(() => DEMO_GOLD_BY_CHAR);
   const [demoPowerLockedByChar, setDemoPowerLockedByChar] = useState<Record<string, boolean>>({});
 
   useEffect(() => {
@@ -257,8 +200,6 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     } catch { }
   }, [isAuthed]);
 
-  useEffect(() => { try { localStorage.setItem("raidTaskAutoSetupCount", String(autoSetupCharCount)); } catch { } }, [autoSetupCharCount]);
-  useEffect(() => { try { localStorage.setItem("raidTaskAutoSetupSortType", autoSetupSortType); } catch { } }, [autoSetupSortType]);
 
   useEffect(() => {
     if (isAuthed) return;
@@ -433,17 +374,10 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
       const raw = localStorage.getItem(GOLD_KEY);
       const saved = raw ? (JSON.parse(raw) as Record<string, boolean>) : {};
       const next: Record<string, boolean> = {};
-      let goldCount = 0;
-
       for (const acc of accounts) {
-        for (const c of acc.summary?.roster ?? []) {
-          if (saved[c.name] !== undefined) {
-            next[c.name] = saved[c.name];
-          } else {
-            next[c.name] = goldCount < 6;
-          }
-          if (next[c.name]) goldCount++;
-        }
+        const roster = acc.summary?.roster ?? [];
+        const { designated } = resolveRosterGold(roster, saved);
+        for (const c of roster) next[c.name] = designated.has(c.name);
       }
       setGoldDesignatedByChar(next);
       localStorage.setItem(GOLD_KEY, JSON.stringify(next));
@@ -684,8 +618,8 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
         element: (
           <TaskCard
             key={`${c.name}-${raidName}-${p.difficulty}`}
-            kind={info.kind} raidName={raidName} difficulty={p.difficulty} gateDifficulties={p.gateDifficulties} isBonus={p.isBonus && isRaidBonusAvailable(raidName)} gates={p.gates}
-            goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, diff.gates, goldMode, !!p.isBonus) : null}
+            kind={info.kind} raidName={raidName} difficulty={p.difficulty} gateDifficulties={p.gateDifficulties} isBonus={p.isBonus} bonusGates={p.bonusGates} gates={p.gates}
+            goldLabel={selectedGoldRaids.has(raidName) ? getRaidCardGold(raidName, diff.gates, goldMode, p) : null}
             assignedGroups={partyAssignments[c.name]?.[raidName] ?? []}
             onToggleGate={(gate) => {
               const allGateIdx = (diff.gates ?? []).map((g: any) => g.index);
@@ -793,7 +727,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
   };
 
   const handleMyRefreshAccount = async () => {
-    if (!currentActiveAccount || isAllView) return;
+    if (!currentActiveAccount || usingDemo || isAllView) return;
     try { setIsRefreshing(true); await handleCharacterSearch(currentActiveAccount.nickname); }
     catch (e) { console.error(e); }
     finally { setIsRefreshing(false); }
@@ -843,27 +777,21 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     } catch (e) { console.error("계정 삭제 중 오류 발생:", e); }
   };
 
-  const handleAutoSetup = (charCount: number = 6, sortType: RaidSortMode = "trade") => {
-    if (!currentActiveAccount?.summary?.roster || currentActiveAccount.summary.roster.length === 0) return;
-    const roster = currentActiveAccount.summary.roster;
-    const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, effectivePrefsByChar, charCount, sortType);
+  const handleAutoSetup = () => {
+    const roster = currentActiveAccount?.summary?.roster;
+    if (!roster?.length || isAllView) return;
+    const { count, sort, scope } = raidSetup.options;
+    const { nextPrefsByChar, nextVisibleByChar, nextGoldByChar } = buildAutoSetupForRoster(roster, effectivePrefsByChar, count, sort, scope);
     const RESET_TABLE_ORDER = ["__empty_0"];
-
-    const nextVisibleMerged: Record<string, boolean> = usingDemo ? { ...demoVisibleByChar } : { ...visibleByChar };
-    const nextGoldMerged: Record<string, boolean> = usingDemo ? { ...demoGoldDesignatedByChar } : { ...goldDesignatedByChar };
-    for (const c of roster) {
-      nextVisibleMerged[c.name] = nextVisibleByChar[c.name] ?? false;
-      nextGoldMerged[c.name] = nextGoldByChar[c.name] ?? false;
-    }
-
-    const nextPrefsMerged: Record<string, CharacterTaskPrefs> = usingDemo ? { ...demoPrefsByChar, ...nextPrefsByChar } : { ...prefsByChar, ...nextPrefsByChar };
+    const nextVisibleMerged = { ...effectiveVisibleByChar, ...nextVisibleByChar };
+    const nextGoldMerged = { ...(usingDemo ? demoGoldDesignatedByChar : goldDesignatedByChar), ...nextGoldByChar };
 
     if (usingDemo) {
-      setDemoPrefsByChar(nextPrefsMerged); setDemoVisibleByChar(nextVisibleMerged); setDemoGoldDesignatedByChar(nextGoldMerged); setTableOrder(RESET_TABLE_ORDER);
+      setDemoPrefsByChar(nextPrefsByChar); setDemoVisibleByChar(nextVisibleMerged); setDemoGoldDesignatedByChar(nextGoldMerged); setTableOrder(RESET_TABLE_ORDER);
       return;
     }
 
-    setPrefsByChar(nextPrefsMerged); setVisibleByChar(nextVisibleMerged); setGoldDesignatedByChar(nextGoldMerged); setTableOrder(RESET_TABLE_ORDER);
+    setPrefsByChar(nextPrefsByChar); setVisibleByChar(nextVisibleMerged); setGoldDesignatedByChar(nextGoldMerged); setTableOrder(RESET_TABLE_ORDER);
 
     if (!isAuthed) {
       try {
@@ -877,7 +805,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
 
     if (session?.user && sendMessage) {
       const userId = (session.user as any).id || (session.user as any).userId;
-      sendMessage({ type: "gateUpdate", userId, prefsByChar: nextPrefsMerged, visibleByChar: nextVisibleMerged, goldDesignatedByChar: nextGoldMerged });
+      sendMessage({ type: "gateUpdate", userId, prefsByChar: nextPrefsByChar, visibleByChar: nextVisibleMerged, goldDesignatedByChar: nextGoldMerged });
       sendMessage({ type: "tableOrderUpdate", userId, tableOrder: RESET_TABLE_ORDER });
     }
   };
@@ -955,19 +883,15 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     const saved = usingDemo ? demoGoldDesignatedByChar : goldDesignatedByChar;
     const designated: Record<string, boolean> = {};
     const counts: Record<string, number> = {};
-    const groups = isAllView ? accounts : [currentActiveAccount];
-    for (const account of groups) {
-      const roster = account?.summary?.roster ?? [];
-      const names = resolveGoldDesignations(roster, saved);
-      for (const c of roster) {
-        designated[c.name] = names.has(c.name);
-        counts[c.name] = names.size;
-      }
+    const gold = resolveRosterGold(fullRoster, saved);
+    for (const c of fullRoster) {
+      designated[c.name] = gold.designated.has(c.name);
+      counts[c.name] = gold.countFor(c.name);
     }
     return {safeGoldDesignatedByChar: designated, designationCounts: counts};
-  }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, currentActiveAccount, isAllView, accounts]);
+  }, [usingDemo, demoGoldDesignatedByChar, goldDesignatedByChar, fullRoster]);
 
-  const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0, pendingBoundGold } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
+  const { totalRemainingTasks, remainingCharacters, totalRemainingGold, totalGold, totalRemainingBoundGold = 0, totalBoundGold = 0 } = useMemo<RaidSummary & { totalRemainingBoundGold?: number; totalBoundGold?: number }>(() => {
     return computeRaidSummaryForRoster(visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts) as any;
   }, [visibleRoster, effectivePrefsByChar, safeGoldDesignatedByChar, fullRoster, designationCounts]);
 
@@ -1025,10 +949,9 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
   // 🔥 Context 값 통합
   const contextValue = {
     usingDemo, totalRemainingTasks, remainingCharacters, totalRemainingGold, isAllCleared,
-    totalGold, totalBoundGold, totalRemainingBoundGold, pendingBoundGold, isAllView, setShowAllViewWarning,
+    totalGold, totalBoundGold, totalRemainingBoundGold, isAllView, setShowAllViewWarning,
     handleMyRefreshAccount, isRefreshing, setAutoSetupConfirmOpen, showAutoSetupSettings,
-    setShowAutoSetupSettings, autoSetupCharCount, setAutoSetupCharCount, autoSetupSortType,
-    setAutoSetupSortType, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
+    setShowAutoSetupSettings, raidSetup, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
     showEmptyState, handleSearchSubmit, searchInput, setSearchInput, loading, accountSearchErr,
     showInitialLoading, isCardView, isTableEmpty, isRaidFilterActive, onlyRemain,
     tableRoster, tablePrefsByChar, tableOrderForView, setMemoTarget, setTableOrder,
@@ -1180,7 +1103,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
                         일일 숙제 체크
                       </h3>
                       <p className="mt-2 text-[12px] leading-5 text-gray-400 break-keep">
-                        모험가 의뢰, 가디언 프론티어 같은 일일 숙제 진행 여부를 관리할 수 있습니다.
+                        모험가 의뢰 등 일일 숙제와 가디언 프론티어 등 주간 숙제 진행 여부를 관리할 수 있습니다.
                       </p>
                     </div>
 
@@ -1270,15 +1193,12 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
                   <AlertTriangle className="h-7 w-7" />
                 </div>
                 <h3 className="text-lg font-bold text-white mb-2">자동 세팅을 진행하시겠습니까?</h3>
-                <p className="text-sm text-gray-400 leading-relaxed mb-6">
-                  선택한 기준으로 레이드를 다시 구성합니다.<br />
-                  이미 체크한 관문 기록은 유지됩니다.
-                </p>
+                <RaidSetupConfirmation roster={fullRoster} options={raidSetup.options} />
                 <div className="flex gap-3">
                   <button onClick={() => setAutoSetupConfirmOpen(false)} className="flex-1 py-3 rounded-xl bg-[var(--overlay-ink)]/5 hover:bg-[var(--overlay-ink)]/10 text-gray-300 font-medium transition-colors text-sm">
                     취소
                   </button>
-                  <button onClick={() => { handleAutoSetup(autoSetupCharCount, autoSetupSortType); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] hover:bg-[#4A57E6] text-white font-bold transition-colors text-sm">
+                  <button onClick={() => { handleAutoSetup(); setAutoSetupConfirmOpen(false); }} className="flex-1 py-3 rounded-xl bg-[#5B69FF] hover:bg-[#4A57E6] text-white font-bold transition-colors text-sm">
                     적용하기
                   </button>
                 </div>
@@ -1331,7 +1251,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
             onDeleteAccount={usingDemo || isAllView ? undefined : () => setDeleteConfirmOpen(true)}
             visibleByChar={effectiveVisibleByChar}
             refreshError={accountSearchErr}
-            onRefreshAccount={isAllView ? undefined : handleMyRefreshAccount}
+            onRefreshAccount={usingDemo || isAllView ? undefined : handleMyRefreshAccount}
             onChangeSettings={(nextVisible, nextGold, nextLocked) => {
               if (usingDemo) {
                 setDemoVisibleByChar((prev) => ({ ...prev, ...nextVisible }));

@@ -1,6 +1,6 @@
 "use client";
 
-import RaidPriority from "@/app/components/tasks/RaidPriority";
+import RaidSetupFields from "@/app/components/tasks/RaidSetupOptions";
 
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
 import AnimatedNumber from "../../AnimatedNumber";
@@ -42,10 +42,9 @@ function SortableCardStripWrapper({ id, character, tasks, onEdit, onReorderTask,
 export default function WeeklyRaidTab() {
     const {
         usingDemo, totalRemainingTasks, remainingCharacters, totalRemainingGold, isAllCleared,
-        totalGold, totalBoundGold, totalRemainingBoundGold, pendingBoundGold, isAllView, setShowAllViewWarning,
+        totalGold, totalBoundGold, totalRemainingBoundGold, isAllView, setShowAllViewWarning,
         handleMyRefreshAccount, isRefreshing, setAutoSetupConfirmOpen, showAutoSetupSettings,
-        setShowAutoSetupSettings, autoSetupCharCount, setAutoSetupCharCount, autoSetupSortType,
-        setAutoSetupSortType, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
+        setShowAutoSetupSettings, raidSetup, gateAllClear, effectiveHasRoster, setIsCharSettingOpen,
         showInitialLoading,
         isCardView, isTableEmpty, isRaidFilterActive, onlyRemain,
         tableRoster, tablePrefsByChar, tableOrderForView, setMemoTarget, setTableOrder,
@@ -159,7 +158,6 @@ export default function WeeklyRaidTab() {
                                 <span className="hidden sm:inline">귀속 골드</span>
                             </span>
                             <div className={["inline-flex items-baseline justify-end", "min-w-[38px] sm:min-w-[50px]", "text-[10.5px] sm:text-sm font-semibold", "tabular-nums", isAllCleared ? "line-through decoration-gray-300 decoration-1 text-gray-400" : "text-gray-400"].join(" ")}>
-                                {pendingBoundGold && <span className="mr-1 text-[10px] text-gray-400">일부 확인 중</span>}
                                 <AnimatedNumber value={isAllCleared ? totalBoundGold : totalRemainingBoundGold} />
                                 <span className="ml-[1px] text-[8.5px] sm:text-[0.75em]">g</span>
                             </div>
@@ -203,21 +201,7 @@ export default function WeeklyRaidTab() {
                                             <X className="w-4 h-4" />
                                         </button>
                                     </div>
-                                    <div className="flex items-center justify-between gap-4 mb-4">
-                                        <span className="text-[11px] text-gray-400">적용할 캐릭터 수</span>
-                                        <input
-                                            type="number"
-                                            min={1} max={24}
-                                            value={autoSetupCharCount}
-                                            onChange={(e) => setAutoSetupCharCount(Number(e.target.value))}
-                                            className="w-12 h-7 bg-[var(--surface-0f1115)] border border-[var(--overlay-ink)]/10 rounded-md px-1 text-xs text-center text-white focus:outline-none focus:border-[#5B69FF] appearance-none [appearance:textfield] [&::-webkit-outer-spin-button]:appearance-none [&::-webkit-inner-spin-button]:appearance-none"
-                                        />
-                                    </div>
-
-                                    <div className="space-y-1.5 mb-5">
-                                        <span className="text-[11px] text-gray-400 block">레이드 우선순위</span>
-                                        <RaidPriority value={autoSetupSortType} onChange={setAutoSetupSortType} />
-                                    </div>
+                                    <RaidSetupFields roster={currentActiveAccount?.summary?.roster ?? []} setup={raidSetup} />
 
                                     <button
                                         onClick={(e) => { e.stopPropagation(); setAutoSetupConfirmOpen(true); setShowAutoSetupSettings(false); }}

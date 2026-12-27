@@ -1,3 +1,4 @@
+import React from "react";
 import { RAID_SORT_OPTIONS, type RaidSortMode } from "@/app/lib/tasks/raid-gates";
 
 export default function RaidPriority({ value, onChange }: {
