@@ -144,6 +144,39 @@ const getGroupAvgCP = (slots: any[]): number => {
     return Math.floor(total / members.length);
 };
 
+function GroupRaidSummary({ group, isActive = true }: { group: RaidGroup; isActive?: boolean }) {
+    const label = getSelectionLabel(group.raidName, groupSelection(group), "planner");
+    const gates = groupGates(group);
+    const mixed = gates.some(gate => gate.difficulty !== gates[0].difficulty);
+    const compact = gates.length > 2
+        ? gates.map(gate => gate.difficulty[0]).join("/")
+        : gates.map(gate => gate.difficulty).join(" / ");
+    const average = getGroupAvgCP(group.slots);
+
+    return (
+        <div className="@container min-w-0 flex-1">
+            <div className="flex items-center gap-1 @min-[235px]:gap-1.5 whitespace-nowrap font-bold text-[11px] @min-[260px]:text-xs">
+                <h4 title={group.raidName} className={`truncate text-sm @min-[210px]:text-base @min-[260px]:text-lg ${isActive ? "text-white" : "text-gray-300"}`}>
+                    {group.raidName}
+                </h4>
+                <span title={label} aria-label={label} className={`shrink-0 rounded px-1 @min-[215px]:px-1.5 py-0.5 ${isActive ? groupBadgeClass(group) : "bg-gray-700/50 text-gray-500"}`}>
+                    {!mixed ? label : gates.length === 2 ? (
+                        <>
+                            <span className="hidden @min-[278px]:inline">{label.replaceAll("나이트메어", "나메")}</span>
+                            <span className="@min-[278px]:hidden">{compact}</span>
+                        </>
+                    ) : compact}
+                </span>
+                {average > 0 && (
+                    <span title="평균 전투력" className="shrink-0 rounded px-1 @min-[215px]:px-1.5 py-0.5 bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
+                        <span className="sr-only @min-[195px]:not-sr-only">평균 </span>{average.toLocaleString()}
+                    </span>
+                )}
+            </div>
+        </div>
+    );
+}
+
 function MinimumMembersInput({ value, onChange }: { value: number; onChange: (count: number) => void }) {
     const [empty, setEmpty] = useState(false);
 
@@ -2372,27 +2405,12 @@ function ReadOnlyGroupCard({
                     </div>
                 </div>
 
-                <div className="flex justify-between items-start mb-4 border-b border-[var(--overlay-ink)]/5 pb-3">
-                    <div className="flex flex-col gap-1">
-                        <div className="flex items-center gap-2 flex-wrap mt-1">
-                            <h4 className="font-bold text-lg text-white">
-                                {group.raidName}
-                            </h4>
-                            <span className={`text-xs px-2 py-0.5 rounded font-bold ${groupBadgeClass(group)}`}>
-                                {getSelectionLabel(group.raidName, groupSelection(group), "planner")}
-                            </span>
-                            {groupWarning(group) && <span className="text-xs text-amber-400">{groupWarning(group)}</span>}
-                        {getGroupAvgCP(group.slots) > 0 && (
-                                <span className="text-xs px-2 py-0.5 rounded font-bold bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
-                                    평균 : {getGroupAvgCP(group.slots).toLocaleString()}
-                                </span>
-                            )}
-                        </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 sm:gap-4 shrink-0">
+                {groupWarning(group) && <p className="text-xs text-amber-400">{groupWarning(group)}</p>}
+                <div className="flex items-center gap-1.5 pt-1 mb-4 border-b border-[var(--overlay-ink)]/5 pb-3">
+                    <GroupRaidSummary group={group} />
+                    <div className="shrink-0">
                         {allGates.length > 0 && (
-                            <div className="flex items-center gap-1.5 mt-1">
+                            <div className="flex items-center gap-1 sm:gap-1.5">
                                 {allGates.map(g => {
                                     const partyGroupChars = charStates.filter((c): c is NonNullable<typeof c> => c !== null && !c.isGuest && c.checkable);
                                     const isAllChecked = partyGroupChars.length > 0 && partyGroupChars.every(c => c.currentGates.includes(g));
@@ -2745,37 +2763,22 @@ function GroupCard({
                     </div>
                 </div>
 
-                <div className="flex justify-between items-start mb-4 border-b border-[var(--overlay-ink)]/5 pb-3">
-                    <div className="flex flex-col gap-1.5">
-                        <div className="flex items-center gap-2 mt-1">
-                            <h4 className={`font-bold text-lg ${isActive ? "text-white" : "text-gray-300"}`}>
-                                {group.raidName}
-                            </h4>
-                            <span className={`text-xs px-2 py-0.5 rounded font-bold ${isActive ? groupBadgeClass(group) : "bg-gray-700/50 text-gray-500"}`}>
-                                {getSelectionLabel(group.raidName, groupSelection(group), "planner")}
-                            </span>
-
-                            {groupWarning(group) && <span className="text-xs text-amber-400">{groupWarning(group)}</span>}
-                        {getGroupAvgCP(group.slots) > 0 && (
-                                <span className="text-xs px-2 py-0.5 rounded font-bold bg-yellow-500/10 text-yellow-500 border border-yellow-500/20">
-                                    평균 : {getGroupAvgCP(group.slots).toLocaleString()}
-                                </span>
-                            )}
-                            <button
-                                type="button"
-                                onClick={(e) => {
-                                    e.stopPropagation();
-                                    onClick();
-                                    onEditRaid();
-                                }}
-                                className="inline-flex items-center justify-center rounded-md p-1 text-gray-500 transition-colors hover:bg-[var(--overlay-ink)]/10 hover:text-[#5B69FF]"
-                                title="레이드와 난이도 수정"
-                            >
-                                <Edit2 className="h-3.5 w-3.5" />
-                            </button>
-                        </div>
-                    </div>
-                    <div className="flex items-center gap-3 mt-1">
+                {groupWarning(group) && <p className="text-xs text-amber-400">{groupWarning(group)}</p>}
+                <div className="flex items-center gap-1.5 pt-1 mb-4 border-b border-[var(--overlay-ink)]/5 pb-3">
+                    <GroupRaidSummary group={group} isActive={isActive} />
+                    <div className="flex shrink-0 items-center gap-1.5">
+                        <button
+                            type="button"
+                            onClick={(e) => {
+                                e.stopPropagation();
+                                onClick();
+                                onEditRaid();
+                            }}
+                            className="inline-flex items-center justify-center rounded-md p-1 text-gray-500 transition-colors hover:bg-[var(--overlay-ink)]/10 hover:text-[#5B69FF]"
+                            title="레이드와 난이도 수정"
+                        >
+                            <Edit2 className="h-3.5 w-3.5" />
+                        </button>
                         <button
                             onClick={(e) => { e.stopPropagation(); onRemove(); }}
                             className="text-gray-500 hover:text-red-400 transition-colors p-1"
