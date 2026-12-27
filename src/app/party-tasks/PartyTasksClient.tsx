@@ -1,7 +1,8 @@
 "use client";
 
 import type React from "react";
-import { useEffect, useMemo, useRef, useState } from "react";
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import { useRouter } from "next/navigation";
 import {
     Users,
@@ -10,6 +11,7 @@ import {
     Loader2,
     Clock,
     ChevronRight,
+    GripVertical,
     User,
     Sparkles,
     ArrowRight,
@@ -19,8 +21,6 @@ import {
     Crown,
     PenLine,
     FileText,
-    Gamepad2,
-    LogIn,
 } from "lucide-react";
 import DiscordAvatar from "../components/DiscordAvatar";
 import {
@@ -79,6 +79,7 @@ export default function PartyTasksClient() {
     // 모달 상태
     const [createModalOpen, setCreateModalOpen] = useState(false);
     const [joinModalOpen, setJoinModalOpen] = useState(false);
+    const [reordering, setReordering] = useState(false);
     const partySensors = useSensors(
         useSensor(PointerSensor, { activationConstraint: { distance: 6 } }),
         useSensor(TouchSensor, { activationConstraint: { delay: 160, tolerance: 8 } })
@@ -199,7 +200,7 @@ export default function PartyTasksClient() {
 
     const handlePartyDragEnd = (event: DragEndEvent) => {
         const { active, over } = event;
-        if (!over || active.id === over.id) return;
+        if (!reordering || !over || active.id === over.id) return;
 
         const oldIndex = parties.findIndex((party) => party.id === active.id);
         const newIndex = parties.findIndex((party) => party.id === over.id);
@@ -235,9 +236,9 @@ export default function PartyTasksClient() {
                 if (!cancelled) {
                     setParties(data.parties ?? []);
                 }
-            } catch (e: any) {
+            } catch (e) {
                 if (!cancelled) {
-                    setErr(e?.message ?? "알 수 없는 오류가 발생했습니다.");
+                    setErr(e instanceof Error ? e.message : "알 수 없는 오류가 발생했습니다.");
                 }
             } finally {
                 if (!cancelled) setLoading(false);
@@ -282,8 +283,8 @@ export default function PartyTasksClient() {
             setCreateName("");
             setCreateMemo("");
             router.push(`/party-tasks/${partyId}`);
-        } catch (e: any) {
-            setErr(e?.message ?? "파티 생성 중 오류가 발생했습니다.");
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : "파티 생성 중 오류가 발생했습니다.");
         } finally {
             setCreating(false);
         }
@@ -315,8 +316,8 @@ export default function PartyTasksClient() {
             setJoinModalOpen(false);
             setJoinCode(Array(8).fill(""));
             router.push(`/party-tasks/${partyId}`);
-        } catch (e: any) {
-            setErr(e?.message ?? "파티 참가 중 오류가 발생했습니다.");
+        } catch (e) {
+            setErr(e instanceof Error ? e.message : "파티 참가 중 오류가 발생했습니다.");
         } finally {
             setJoining(false);
         }
@@ -358,7 +359,7 @@ export default function PartyTasksClient() {
                 )}
 
                 {/* 참여 중인 파티 요약 카드 & 액션 버튼 */}
-                <div className="bg-[var(--surface-16181d)] rounded-none sm:rounded-md px-4 sm:px-5 py-3 sm:py-4 flex flex-col sm:flex-row sm:items-center gap-3 sm:gap-4 border border-[var(--overlay-ink)]/5">
+                <div className="bg-[var(--surface-16181d)] rounded-none sm:rounded-md px-4 sm:px-5 py-3 sm:py-4 flex flex-col md:flex-row md:items-center gap-3 sm:gap-4 border border-[var(--overlay-ink)]/5">
                     <div className="flex items-center gap-3 flex-1 min-w-0">
                         <div className="min-w-0">
                             <div className="flex items-center gap-2">
@@ -372,9 +373,23 @@ export default function PartyTasksClient() {
                                 )}
                             </div>
                         </div>
+                        {!loading && parties.length > 1 && (
+                            <button
+                                type="button"
+                                role="switch"
+                                aria-checked={reordering}
+                                onClick={() => setReordering(value => !value)}
+                                className="ml-auto md:ml-1 inline-flex shrink-0 items-center gap-2 rounded-md py-1.5 text-xs font-medium text-gray-400 hover:text-white"
+                            >
+                                순서 변경
+                                <span className={`flex h-5 w-9 items-center rounded-full p-0.5 transition-colors ${reordering ? "bg-[#5B69FF]" : "bg-[var(--overlay-ink)]/25"}`}>
+                                    <span className={`h-4 w-4 rounded-full bg-[#fff] shadow-sm transition-transform ${reordering ? "translate-x-4" : ""}`} />
+                                </span>
+                            </button>
+                        )}
                     </div>
 
-                    <div className="sm:ml-auto flex flex-wrap items-center gap-3">
+                    <div className="md:ml-auto flex flex-wrap items-center gap-3">
                         <button
                             onClick={() => setCreateModalOpen(true)}
                             className="group inline-flex items-center justify-center py-2.5 px-4 rounded-lg bg-[#5B69FF] text-white hover:bg-[#4A57E6] hover:shadow-lg hover:shadow-[#5B69FF]/25 hover:-translate-y-0.5 transition-all duration-200 text-sm font-semibold gap-2"
@@ -415,6 +430,7 @@ export default function PartyTasksClient() {
                                         <SortablePartyCard
                                             key={p.id}
                                             party={p}
+                                        reordering={reordering}
                                             onClick={() => router.push(`/party-tasks/${p.id}`)}
                                         />
                                     ))}
@@ -603,9 +619,11 @@ export default function PartyTasksClient() {
 
 function SortablePartyCard({
     party,
+    reordering,
     onClick,
 }: {
     party: PartySummary;
+    reordering: boolean;
     onClick: () => void;
 }) {
     const {
@@ -615,7 +633,7 @@ function SortablePartyCard({
         transform,
         transition,
         isDragging,
-    } = useSortable({ id: party.id });
+    } = useSortable({ id: party.id, disabled: !reordering });
 
     const style: React.CSSProperties = {
         transform: CSS.Transform.toString(transform),
@@ -628,10 +646,8 @@ function SortablePartyCard({
         <div ref={setNodeRef} style={style} className={isDragging ? "relative" : undefined}>
             <PartyCard
                 party={party}
-                onClick={() => {
-                    if (!isDragging) onClick();
-                }}
-                dragProps={{ ...attributes, ...listeners }}
+                onClick={reordering ? undefined : onClick}
+                dragProps={reordering ? { ...attributes, ...listeners } : undefined}
                 isDragging={isDragging}
             />
         </div>
@@ -646,7 +662,7 @@ function PartyCard({
     isDragging,
 }: {
     party: PartySummary;
-    onClick: () => void;
+    onClick?: () => void;
     dragProps?: React.HTMLAttributes<HTMLDivElement>;
     isDragging?: boolean;
 }) {
@@ -659,7 +675,7 @@ function PartyCard({
         <div
             {...dragProps}
             onClick={onClick}
-            className={`group relative flex flex-col ${showNames ? "min-h-[246px]" : "h-[246px]"} justify-between rounded-none sm:rounded-xl border border-[var(--overlay-ink)]/10 bg-[var(--surface-16181d)] p-5 text-left transition-all duration-300 hover:border-[#5B69FF]/50 hover:shadow-[0_0_30px_-10px_rgba(91,105,255,0.15)] hover:-translate-y-1 overflow-hidden touch-none ${isDragging ? "cursor-grabbing" : "cursor-grab"}`}
+            className={`group relative flex flex-col ${showNames ? "min-h-[246px]" : "h-[246px]"} justify-between rounded-none sm:rounded-xl border border-[var(--overlay-ink)]/10 bg-[var(--surface-16181d)] p-5 text-left transition-all duration-300 hover:border-[#5B69FF]/50 hover:shadow-[0_0_30px_-10px_rgba(91,105,255,0.15)] overflow-hidden ${dragProps ? "touch-none select-none " + (isDragging ? "cursor-grabbing" : "cursor-grab") : "cursor-pointer hover:-translate-y-1"}`}
         >
             <div className="absolute inset-0 bg-gradient-to-br from-[#5B69FF]/0 via-[#5B69FF]/0 to-[#5B69FF]/5 opacity-0 group-hover:opacity-100 transition-opacity duration-500 pointer-events-none" />
 
@@ -681,7 +697,8 @@ function PartyCard({
                             </div>
                         </div>
                     </div>
-                    <ChevronRight className="h-5 w-5 text-gray-600 group-hover:text-[#5B69FF] transition-colors shrink-0 ml-2" />
+                    {dragProps ? <GripVertical className="h-5 w-5 shrink-0 ml-2 text-[#5B69FF]" />
+                        : <ChevronRight className="h-5 w-5 text-gray-600 group-hover:text-[#5B69FF] transition-colors shrink-0 ml-2" />}
                 </div>
 
                 <div className="h-px w-full bg-[var(--overlay-ink)]/5 my-3" />
@@ -697,6 +714,8 @@ function PartyCard({
                             <span className="text-xs font-medium text-gray-400">참여 멤버</span>
                         </div>
                         <button
+                            onPointerDown={(e) => e.stopPropagation()}
+                            onTouchStart={(e) => e.stopPropagation()}
                             onClick={() => setShowNames(!showNames)}
                             className="group/toggle flex items-center gap-2 focus:outline-none"
                         >
@@ -729,7 +748,7 @@ function PartyCard({
                             // 닫힘 상태 (아바타로 멤버 표시)
                             <div className="flex items-center gap-2 animate-in fade-in slide-in-from-left-2 duration-200">
                                 {/* 닫힘 상태에서는 최대 2줄까지만 보여주고, 전체 목록은 닉네임 보기에서 확인합니다. */}
-                                <div className="party-member-avatars flex flex-wrap -space-x-3 gap-y-2 hover:space-x-1 transition-all duration-300">
+                                <div className="party-member-avatars flex flex-wrap -space-x-3 gap-y-2">
                                     {members.map((m) => (
                                         <MemberAvatar
                                             key={m.id}
@@ -763,17 +782,50 @@ function MemberAvatar({
     member: PartyMember;
     className?: string;
 }) {
-    return (
-        <div className={`group/avatar flex items-center justify-center cursor-help ${className}`}>
-            <div className="pointer-events-none absolute bottom-full left-1/2 mb-2 -translate-x-1/2 whitespace-nowrap rounded-md bg-gray-900/95 px-2.5 py-1.5 text-[11px] font-semibold text-white shadow-xl backdrop-blur-sm opacity-0 transition-all duration-200 group-hover/avatar:opacity-100 group-hover/avatar:-translate-y-1 z-50 border border-[var(--overlay-ink)]/10">
-                {member.name || "이름 없음"}
-                <div className="absolute -bottom-1 left-1/2 -translate-x-1/2 border-4 border-transparent border-t-gray-900/95" />
-            </div>
+    const [anchor, setAnchor] = useState<DOMRect | null>(null);
+    const tooltipRef = useRef<HTMLDivElement>(null);
 
+    useLayoutEffect(() => {
+        const tooltip = tooltipRef.current;
+        if (!anchor || !tooltip) return;
+        const { width, height } = tooltip.getBoundingClientRect();
+        const center = anchor.left + anchor.width / 2;
+        const left = Math.max(8, Math.min(center - width / 2, document.documentElement.clientWidth - width - 8));
+        tooltip.style.left = left + "px";
+        tooltip.style.top = (anchor.top >= height + 20 ? anchor.top - height - 12 : anchor.bottom + 12) + "px";
+
+        const hide = () => setAnchor(null);
+        window.addEventListener("scroll", hide, true);
+        window.addEventListener("resize", hide);
+        return () => {
+            window.removeEventListener("scroll", hide, true);
+            window.removeEventListener("resize", hide);
+        };
+    }, [anchor]);
+
+    return (
+        <div
+            className={`flex items-center justify-center ${className}`}
+            onPointerEnter={(e) => {
+                if (e.pointerType !== "touch" && !e.buttons) setAnchor(e.currentTarget.getBoundingClientRect());
+            }}
+            onPointerLeave={() => setAnchor(null)}
+            onPointerDown={() => setAnchor(null)}
+        >
+            {anchor && createPortal(
+                <div
+                    ref={tooltipRef}
+                    role="tooltip"
+                    className="pointer-events-none fixed left-0 top-0 z-[200] w-max max-w-[min(18rem,calc(100vw-16px))] break-all rounded-md border border-[var(--overlay-ink)]/10 bg-[var(--surface-242831)] px-2.5 py-1.5 text-xs font-semibold text-white shadow-xl"
+                >
+                    {member.name || "이름 없음"}
+                </div>,
+                document.body
+            )}
             <DiscordAvatar
                 src={member.image}
                 alt={member.name || ""}
-                className="h-full w-full rounded-full object-cover bg-gray-800"
+                className="pointer-events-none h-full w-full rounded-full object-cover bg-gray-800"
             />
         </div>
     );

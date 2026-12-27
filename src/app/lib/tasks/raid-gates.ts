@@ -28,6 +28,13 @@ export function getGateDifficulty(selection: RaidDifficultySelection, gate: numb
     return selection.gateDifficulties?.[gate] ?? selection.difficulty;
 }
 
+export function getCommonGateDifficulty(raidName: string, selection: RaidDifficultySelection): DifficultyKey | null {
+    const gates = getRaidGateIndices(raidName);
+    if (!gates.length) return null;
+    const first = getGateDifficulty(selection, gates[0]);
+    return gates.every(gate => getGateDifficulty(selection, gate) === first) ? first : null;
+}
+
 // 첫 관문을 기본값으로 저장하고, 다른 관문은 실제 선택이 다를 때만 따로 저장한다.
 export function withGateDifficulty<T extends RaidDifficultySelection>(
     raidName: string, selection: T, gate: number, key: DifficultyKey,

@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Db } from "mongodb";
 import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerRaidEntries, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
 import { buildParties, buildTaskParties, compositionScore, fillGroup, isSupporter, TRACER_SYNERGY } from "../src/app/lib/tasks/planner-auto";
-import { getSelectionLabel } from "../src/app/lib/tasks/raid-gates";
+import { getCommonGateDifficulty, getSelectionLabel } from "../src/app/lib/tasks/raid-gates";
 import { sortRaidEntriesByPriority } from "../src/app/lib/tasks/raid-utils";
 import { raidInformation } from "../src/server/data/raids";
 import { checkPlannerSave } from "../src/server/planner-save";
@@ -120,6 +120,26 @@ test("supplemental characters respect role limits and cannot be reused across gr
         assert.equal(new Set(slots.map(c => c?.ownerId)).size, 4);
         assert.equal(slots[3]?.ownerId, "S");
     }
+});
+
+test("planner highlights the overall difficulty only when every gate agrees", () => {
+    for (const raidName of ["벨가르딘", "세르카"]) {
+        for (const difficulty of ["하드", "마스터", "나메"] as const) {
+            const base = difficulty === "하드" ? "나메" : "하드";
+            assert.equal(getCommonGateDifficulty(raidName, { difficulty }), difficulty);
+            for (const gate of [1, 2]) {
+                assert.equal(getCommonGateDifficulty(raidName, {
+                    difficulty: base, gateDifficulties: { [gate]: difficulty },
+                }), null);
+            }
+            assert.equal(getCommonGateDifficulty(raidName, {
+                difficulty: base, gateDifficulties: { 1: difficulty, 2: difficulty },
+            }), difficulty);
+        }
+    }
+    assert.equal(getCommonGateDifficulty("아브렐슈드", {
+        difficulty: "노말", gateDifficulties: { 1: "하드", 2: "하드", 3: "하드" },
+    }), null);
 });
 
 test("planner ranks party entries only and keeps homework mode labels intact", () => {
