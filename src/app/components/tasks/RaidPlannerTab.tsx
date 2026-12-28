@@ -1,7 +1,7 @@
 "use client";
 
 import { canEnter, getRaidMaxMembers, groupWarning, isAssigned, matchesTask, parseCP, pendingTask, plannerRaidEntries, plannerStats, reassignSlots, validPartySelection, validatePlanner, type Selection } from "@/app/lib/tasks/planner";
-import { buildTaskParties, fillGroup, isSupporter as isSupporterChar } from "@/app/lib/tasks/planner-auto";
+import { buildTaskBatches, fillGroup, isSupporter as isSupporterChar } from "@/app/lib/tasks/planner-auto";
 import { useAppConfirm } from "../AppAlertModal";
 import { difficultyTone, gateStyles, masterStyle } from "@/app/lib/tasks/raid-display";
 import React, { useState, useEffect, useMemo, useRef, useCallback } from "react";
@@ -45,6 +45,8 @@ export type RaidGroup = {
     slots: (any | null)[];
     scheduleDay?: string;
     scheduleTime?: string;
+    scheduleDuration?: number;
+    scheduleVersion?: number;
     resetAt?: number;
     expiresAt?: number;
     isPinned?: boolean;
@@ -336,6 +338,8 @@ export default function RaidPlannerTab({
         maxMembers: g.maxMembers,
         scheduleDay: g.scheduleDay || "",
         scheduleTime: g.scheduleTime || "",
+        scheduleDuration: g.scheduleDuration,
+        scheduleVersion: g.scheduleVersion,
         resetAt: g.resetAt,
         expiresAt: g.expiresAt,
         isPinned: g.isPinned,
@@ -1098,16 +1102,18 @@ export default function RaidPlannerTab({
         if (!buckets.size) return alert("선택한 조건에 맞는 미편성 파티 숙제가 없습니다.");
         const created: RaidGroup[] = [];
         const reasons: string[] = [];
-        for (const { selection, chars } of buckets.values()) {
+        const targets = Array.from(buckets.values(), ({ selection, chars }) => {
             const { raidName } = selection;
-            const maxMembers = getRaidMaxMembers(raidName);
-            const minimum = Math.min(autoSetupMinMembers, maxMembers);
             const spares = baseCharacters.filter(c => included(c.ownerId) && !prefsFor(c)?.[raidName]
-                && canEnter(selection, c) && !isAssigned(assignments, raidName, c.name)
-                && !isAssigned(created, raidName, c.name));
-            const parties = buildTaskParties(chars, spares, maxMembers, minimum, options);
+                && canEnter(selection, c) && !isAssigned(assignments, raidName, c.name));
+            return { selection, raidName, registered: chars, spares, size: getRaidMaxMembers(raidName) };
+        });
+        const batches = buildTaskBatches(targets, autoSetupMinMembers, options);
+        for (const [i, { selection, raidName, registered, spares, size: maxMembers }] of targets.entries()) {
+            const parties = batches[i];
             if (!parties.length) {
-                const owners = new Set([...chars, ...spares].map(c => c.ownerId)).size;
+                const minimum = Math.min(autoSetupMinMembers, maxMembers);
+                const owners = new Set([...registered, ...spares].map(c => c.ownerId)).size;
                 const label = getSelectionLabel(raidName, selection as RaidDifficultySelection, "planner");
                 const reason = owners < minimum
                     ? `참여 가능한 유저 ${owners}명 (최소 ${minimum}명 필요)`

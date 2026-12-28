@@ -1,0 +1,112 @@
+.post-composer, .post-body {
+    --post-red: #ff8585;
+    --post-orange: #ffab66;
+    --post-gold: #f4d25d;
+    --post-green: #71db92;
+    --post-teal: #4bd7d6;
+    --post-blue: #88aaff;
+    --post-purple: #c49aff;
+    --post-pink: #fb91cb;
+}
+:root[data-theme="light"] :is(.post-composer, .post-body) {
+    --post-red: #c6263c;
+    --post-orange: #b24a09;
+    --post-gold: #926500;
+    --post-green: #13783a;
+    --post-teal: #057372;
+    --post-blue: #2558d4;
+    --post-purple: #7935bc;
+    --post-pink: #bb2874;
+}
+.post-composer {
+    border: 1px solid rgb(from var(--overlay-ink) r g b / 0.12);
+    border-radius: 10px;
+    background: var(--surface-0e1015);
+}
+.post-composer:focus-within { border-color: #5b69ff; }
+.post-tools, .post-controls, .post-tool {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+}
+.post-tools {
+    min-width: 0;
+    flex-wrap: wrap;
+    gap: 5px;
+    padding: 8px;
+    border-radius: 10px 10px 0 0;
+    background: var(--surface-1e2128);
+    border-bottom: 1px solid rgb(from var(--overlay-ink) r g b / 0.08);
+    color: var(--color-gray-300);
+    font-size: 12px;
+    font-weight: 500;
+}
+.post-controls { border-right: 1px solid rgb(from var(--overlay-ink) r g b / 0.1); padding-right: 5px; }
+.post-tool {
+    height: 30px;
+    min-width: 30px;
+    cursor: pointer;
+    border-radius: 6px;
+    padding: 0 7px;
+    gap: 5px;
+    justify-content: center;
+    white-space: nowrap;
+}
+.post-tool:disabled { cursor: default; opacity: .35; }
+.post-tool:enabled:hover { background: rgb(from var(--overlay-ink) r g b / 0.08); }
+.post-tool[aria-pressed="true"] { color: #a0aaff; background: #5b69ff24; }
+:root[data-theme="light"] .post-tool[aria-pressed="true"] { color: #3746d4; }
+.post-palette {
+    position: absolute;
+    z-index: 40;
+    top: 35px;
+    right: -38px;
+    display: grid;
+    grid-template-columns: repeat(4, 24px);
+    gap: 10px;
+    align-items: center;
+    padding: 12px;
+    border-radius: 10px;
+    border: 1px solid rgb(from var(--overlay-ink) r g b / 0.12);
+    background: var(--surface-25272e);
+    box-shadow: 0 7px 20px #0003;
+}
+.post-body {
+    font-size: 16px;
+    line-height: 1.65;
+    overflow-wrap: anywhere;
+    white-space: break-spaces;
+    font-variant-ligatures: none;
+}
+.post-body p { margin: 0; min-height: 1.65em; }
+.post-body strong { font-weight: 700; }
+.post-body figure {
+    display: block;
+    max-width: 100%;
+    margin: 12px 0;
+    border-radius: 8px;
+}
+.post-body figure[data-align="center"] { margin-inline: auto; }
+.post-body figure[data-align="right"] { margin-left: auto; }
+.post-body figure img { display: block; width: 100%; height: auto; border-radius: 8px; }
+.post-input .ProseMirror, .post-preview {
+    padding: 14px 16px;
+    min-height: 180px;
+    max-height: max(300px, 60vh);
+    overflow-y: auto;
+    outline: none;
+}
+.post-input { position: relative; }
+.post-input:has(.ProseMirror > p:only-child > br:only-child)::before {
+    position: absolute;
+    top: 14px;
+    left: 16px;
+    color: var(--color-gray-500);
+    content: attr(data-placeholder);
+    pointer-events: none;
+}
+.post-input figure { cursor: grab; }
+.post-input figure:active { cursor: grabbing; }
+.post-input figure.ProseMirror-selectednode { outline: 2px solid #7884ff; outline-offset: 2px; }
+.post-input .ProseMirror-gapcursor::after { border-color: currentColor; }
+.post-preview { background: var(--background); border-radius: 0 0 10px 10px; }

@@ -70,13 +70,14 @@ export async function POST(
 
     try {
         const db = await getDb();
-        const issue = await checkPlannerSave(db, partyIdNum, (session.user as { id: string }).id, groups, false);
+        const snapshot: Record<string, unknown> = {};
+        const issue = await checkPlannerSave(db, partyIdNum, (session.user as { id: string }).id, groups, false, snapshot);
         if (issue) return NextResponse.json({ message: issue.message }, { status: issue.status });
         const partiesCol = db.collection("parties");
 
         // 🔥 MongoDB는 배열 데이터를 planner_data 필드에 그대로 꽂아넣으면 됩니다.
-        await partiesCol.updateOne(
-            { id: partyIdNum },
+        const result = await partiesCol.updateOne(
+            { id: partyIdNum, ...snapshot },
             {
                 $set: {
                     planner_data: groups,
@@ -84,6 +85,7 @@ export async function POST(
             }
         );
 
+        if (!result.matchedCount) return NextResponse.json({ message: "편성이 변경됐습니다. 그룹 탭을 다시 열어주세요." }, { status: 409 });
         return NextResponse.json({ ok: true }, { status: 200 });
     } catch (e) {
         console.error("Planner Save Error:", e);

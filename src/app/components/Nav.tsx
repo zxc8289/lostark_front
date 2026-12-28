@@ -20,6 +20,7 @@ import { readPrefs } from "../lib/tasks/raid-prefs";
 import { computeRaidSummaryForRoster } from "../lib/tasks/raid-utils";
 import { Loader2, TrashIcon } from "lucide-react";
 import ThemeToggle from "./ThemeToggle";
+import ProfileImage from "./ProfileImage";
 
 /* ✨ 타입 정의 수정 (알림 타입 세분화) */
 type AlertItem = {
@@ -574,19 +575,15 @@ export default function Nav() {
                             ) : session?.user ? (
                                 <>
                                     <button onClick={handleProfileClick} className={`flex items-center gap-2 rounded-full p-1 transition-all group pr-3 ${isProfileOpen ? 'bg-[var(--overlay-ink)]/10' : 'hover:bg-[var(--overlay-ink)]/5'}`}>
-                                        {session.user.image && <Image src={session.user.image} alt={session.user.name ?? "User"} width={32} height={32} className="w-8 h-8 rounded-full border border-[var(--overlay-ink)]/10" />}
+                                        {session.user.image && <Image src={session.user.image} unoptimized={session.user.image.startsWith("/api/images/")} alt={session.user.name ?? "User"} width={32} height={32} className="w-8 h-8 rounded-full border border-[var(--overlay-ink)]/10" />}
                                         <div className="flex flex-col items-start"><span className="hidden sm:block text-sm font-medium text-gray-200 group-hover:text-white">{session.user.name}</span></div>
                                         <ChevronDownIcon className={`w-3 h-3 text-gray-500 group-hover:text-gray-300 ml-1 transition-transform ${isProfileOpen ? 'rotate-180' : ''}`} />
                                     </button>
 
                                     {isProfileOpen && (
                                         <div className="absolute top-full right-0 mt-3 w-64 bg-[var(--surface-25272e)] border border-[var(--overlay-ink)]/10 rounded-xl shadow-2xl overflow-hidden animate-in fade-in zoom-in-95 duration-200 origin-top-right z-50">
-                                            <div className="p-4 flex items-center gap-3 border-b border-[var(--overlay-ink)]/5 bg-[var(--surface-2c2f36)]">
-                                                {session.user.image ? (
-                                                    <Image src={session.user.image} alt="Profile" width={40} height={40} className="rounded-full border border-[var(--overlay-ink)]/10 shrink-0" />
-                                                ) : (
-                                                    <div className="w-10 h-10 rounded-full bg-gray-600 flex items-center justify-center text-white font-bold shrink-0">{session.user.name?.charAt(0)}</div>
-                                                )}
+                                            <div className="p-4 flex flex-wrap items-center gap-3 border-b border-[var(--overlay-ink)]/5 bg-[var(--surface-2c2f36)]">
+                                                <ProfileImage src={session.user.image} name={session.user.name}/>
 
                                                 <div className="flex flex-col justify-center min-w-0 flex-1">
                                                     {!isEditingNickname ? (

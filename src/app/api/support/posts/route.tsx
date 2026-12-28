@@ -8,16 +8,15 @@ import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { isSupportAdminForDiscordId } from "@/server/support-admin";
 import { createAdminAlerts } from "@/server/admin-alerts";
 import crypto from "crypto";
+import { hashGuestKey } from "@/server/support-owner";
+import { imageError, saveAttachments } from "@/server/image-store";
+import { authorImages } from "@/server/author-images";
+import { formattedPost } from "@/server/post-content";
 
 type PostStatus = "대기중" | "확인" | "답변완료";
 
-const GUEST_SALT = process.env.SUPPORT_GUEST_SALT || "dev-guest-salt";
-
 function makeGuestKey() {
     return crypto.randomBytes(24).toString("hex"); // 48 chars
-}
-function hashGuestKey(key: string) {
-    return crypto.createHash("sha256").update(`${GUEST_SALT}:${key}`).digest("hex");
 }
 
 function safePost(p: any) {
@@ -41,12 +40,13 @@ export async function GET() {
     const db = await getDb();
     const rows = await db
         .collection("support_posts")
-        .find({})
+        .find({}, { projection: { richContent: 0 } })
         .sort({ createdAt: -1 })
         .limit(100)
         .toArray();
 
-    return NextResponse.json({ ok: true, posts: rows.map(safePost) });
+    const avatar = await authorImages(db, rows);
+    return NextResponse.json({ ok: true, posts: rows.map(row => safePost({ ...row, authorImage: avatar(row) })) });
 }
 
 export async function POST(req: Request) {
@@ -90,7 +90,11 @@ export async function POST(req: Request) {
     };
 
     const db = await getDb();
-    const result = await db.collection("support_posts").insertOne(doc);
+    let result;
+    try {
+        result = await saveAttachments("support", body.images, [], images =>
+            db.collection("support_posts").insertOne({ ...doc, images, ...formattedPost("support", body.richContent, images) }));
+    } catch (error) { return imageError(error); }
     try {
         if (!(await isSupportAdminForDiscordId(userId))) {
             await createAdminAlerts(db, {

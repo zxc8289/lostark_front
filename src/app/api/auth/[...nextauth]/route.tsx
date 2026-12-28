@@ -61,7 +61,7 @@ export const authOptions: NextAuthOptions = {
                         $set: {
                             id: userId,
                             email: user.email ?? null,
-                            image,
+                            discordImage: image,
                             updatedAt: new Date(),
                         },
                         $setOnInsert: {
@@ -73,6 +73,7 @@ export const authOptions: NextAuthOptions = {
                     { upsert: true }
                 );
 
+                await usersCol.updateOne({ id: userId, profileKey: null }, { $set: { image } });
                 console.log("User logged in:", userId);
                 return true;
             } catch (error) {
@@ -91,6 +92,7 @@ export const authOptions: NextAuthOptions = {
                     const storedUser = await db.collection("users").findOne({ id: account.providerAccountId });
 
                     if (storedUser) {
+                        token.picture = storedUser.image ?? token.picture;
                         if (storedUser.name) {
                             token.name = storedUser.name;
                         }
@@ -106,6 +108,11 @@ export const authOptions: NextAuthOptions = {
 
             // 2. 클라이언트에서 update() 호출 시 세션 갱신
             if (trigger === "update") {
+                if (session?.refreshImage && token.sub) {
+                    const db = await getDb();
+                    const user = await db.collection("users").findOne({ id: token.sub }, { projection: { image: 1 } });
+                    token.picture = user?.image ?? null;
+                }
                 if (session?.name) token.name = session.name;
                 // 🔥 [추가] 클라이언트에서 권한 토글 시 토큰 갱신
                 if (session?.canOthersEdit !== undefined) token.canOthersEdit = session.canOthersEdit;

@@ -3,12 +3,20 @@
 import React, { useEffect, useRef, useState, Suspense } from "react";
 import { useSession } from "next-auth/react";
 import { useSearchParams, useRouter } from "next/navigation";
+import { PostBody, prepareImages, type PostDraft } from "./Images";
+import type { PostDocument } from "@/app/lib/post-document";
+import dynamic from "next/dynamic";
+
+const PostEditor = dynamic(() => import("./PostEditor"), { ssr: false,
+    loading: () => <div className="h-56 rounded-lg bg-[var(--surface-0e1015)] animate-pulse"/> });
 
 // --- 타입 정의 ---
 type PostStatus = "대기중" | "확인" | "답변완료";
 type NoticeCategory = "New" | "Fix" | "Update" | "공지";
 
 type Post = {
+    richContent?: PostDocument | null;
+    images?: string[];
     id: string;
     title: string;
     content: string;
@@ -37,6 +45,8 @@ type Reply = {
 };
 
 type Notice = {
+    richContent?: PostDocument | null;
+    images?: string[];
     id: string;
     title: string;
     content: string;
@@ -207,15 +217,25 @@ function SupportPageContent() {
     const [openLoading, setOpenLoading] = useState(false);
 
     // 작성 폼 상태
-    const [title, setTitle] = useState("");
-    const [content, setContent] = useState("");
+    const [editorKey, setEditorKey] = useState(0);
+    const [drafts, setDrafts] = useState<Record<TabType, PostDraft & { title: string }>>({
+        notice: { title: "", content: "", images: [] },
+        support: { title: "", content: "", images: [] },
+    });
+    const { title, content, images, richContent } = drafts[activeTab];
+    const canSubmit = !!title.trim() && (!!content.trim() || images.length > 0);
+    function updateDraft(change: Partial<typeof drafts.notice>) {
+        setDrafts(current => ({ ...current, [activeTab]: { ...current[activeTab], ...change } }));
+    }
+    const setTitle = (value: string) => updateDraft({ title: value });
     const [isAnonymous, setIsAnonymous] = useState(false);
     const [noticeCategory, setNoticeCategory] = useState<NoticeCategory>("공지");
 
     // 수정 폼 상태
     const [editMode, setEditMode] = useState(false);
     const [editTitle, setEditTitle] = useState("");
-    const [editContent, setEditContent] = useState("");
+    const [editDraft, setEditDraft] = useState<PostDraft>({ content: "", images: [] });
+    const canEditSave = !!editTitle.trim() && (!!editDraft.content.trim() || editDraft.images.length > 0);
     const [editAnonymous, setEditAnonymous] = useState(false);
     const [editCategory, setEditCategory] = useState<NoticeCategory>("공지");
     const [editSaving, setEditSaving] = useState(false);
@@ -298,35 +318,24 @@ function SupportPageContent() {
 
     // 작성 로직 통합
     async function submitItem() {
-        if (!title.trim() || !content.trim()) return;
+        if (saving || !canSubmit) return;
         setSaving(true);
         try {
-            if (activeTab === "notice") {
-                const res = await fetch("/api/notice", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ title, content, category: noticeCategory }),
-                });
-                if (res.ok) {
-                    setTitle(""); setContent(""); setNoticeCategory("공지");
-                    await fetchList();
-                } else {
-                    showMessage("공지사항 등록 권한이 없거나 등록에 실패했습니다.", "등록 실패");
-                }
-            } else {
-                const res = await fetch("/api/support/posts", {
-                    method: "POST",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ title, content, isAnonymous }),
-                });
-                const json = await res.json();
-                if (json.ok) {
-                    if (json.guestKey) setGuestKey(json.id, json.guestKey);
-                    setTitle(""); setContent(""); setIsAnonymous(false);
-                    await fetchList();
-                }
-            }
-        } catch { showMessage("등록에 실패했습니다.", "등록 실패"); }
+            const manifest = await prepareImages(activeTab, images);
+            const res = await fetch(activeTab === "notice" ? "/api/notice" : "/api/support/posts", {
+                method: "POST",
+                headers: { "content-type": "application/json" },
+                body: JSON.stringify({ title, content: content.trim() || "이미지", richContent, category: noticeCategory, isAnonymous, images: manifest }),
+            });
+            const json = await res.json();
+            if (!res.ok || !json.ok) throw new Error(json.error || "등록에 실패했습니다.");
+            if (json.guestKey) setGuestKey(json.id, json.guestKey);
+            updateDraft({ title: "", content: "", images: [], richContent: null });
+            setEditorKey(n => n + 1);
+            if (activeTab === "notice") setNoticeCategory("공지");
+            else setIsAnonymous(false);
+            await fetchList();
+        } catch (e) { showMessage(e instanceof Error ? e.message : "등록에 실패했습니다.", "등록 실패"); }
         finally { setSaving(false); }
     }
 
@@ -334,6 +343,8 @@ function SupportPageContent() {
     async function openDetail(id: string, type: TabType, scrollToTop = true) {
         if (scrollToTop) window.scrollTo({ top: 0, behavior: "smooth" });
         setOpenId(id);
+        setEditMode(false);
+        setEditDraft({ content: "", images: [] });
         setOpenType(type);
         setOpenLoading(true);
         try {
@@ -345,7 +356,6 @@ function SupportPageContent() {
                     // 공지사항에서도 댓글을 지원하도록 변경
                     setOpenReplies(json.replies || []);
                     setEditTitle(json.notice.title);
-                    setEditContent(json.notice.content);
                     setEditCategory(json.notice.category);
                 }
             } else {
@@ -359,7 +369,6 @@ function SupportPageContent() {
                     setOpenPost(json.post);
                     setOpenReplies(json.replies || []);
                     setEditTitle(json.post.title);
-                    setEditContent(json.post.content);
                     setEditAnonymous(!!json.post.isAnonymous);
                 }
             }
@@ -369,38 +378,32 @@ function SupportPageContent() {
 
     function closeDetail(updateUrl = true) {
         setOpenId(null); setOpenType(null); setOpenPost(null); setOpenNotice(null); setOpenReplies([]);
-        setReplyText(""); setEditMode(false); setReplyingTo(null);
+        setReplyText(""); setEditMode(false); setEditDraft({ content: "", images: [] }); setReplyingTo(null);
         setEditingReplyId(null); setEditReplyText("");
         if (updateUrl) router.replace("/support");
     }
 
     // 수정 로직 통합
     async function saveEdit() {
-        if (!openId || !openType || !editTitle.trim() || !editContent.trim()) return;
+        if (editSaving || !openId || !openType || !canEditSave) return;
         setEditSaving(true);
         try {
-            if (openType === "notice") {
-                const res = await fetch(`/api/notice/${openId}`, {
-                    method: "PATCH",
-                    headers: { "content-type": "application/json" },
-                    body: JSON.stringify({ title: editTitle, content: editContent, category: editCategory }),
-                });
-                if (!res.ok) throw new Error("공지사항 수정에 실패했습니다.");
-            } else {
-                const guestKey = getGuestKey(openId);
-                await fetch(`/api/support/posts/${openId}`, {
-                    method: "PATCH",
-                    headers: { "content-type": "application/json", ...(guestKey ? { "x-guest-key": guestKey } : {}) },
-                    body: JSON.stringify({ title: editTitle, content: editContent, isAnonymous: editAnonymous }),
-                });
-            }
+            const manifest = await prepareImages(openType, editDraft.images);
+            const guestKey = openType === "support" ? getGuestKey(openId) : "";
+            const res = await fetch((openType === "notice" ? "/api/notice/" : "/api/support/posts/") + openId, {
+                method: "PATCH",
+                headers: { "content-type": "application/json", ...(guestKey ? { "x-guest-key": guestKey } : {}) },
+                body: JSON.stringify({ title: editTitle, content: editDraft.content.trim() || "이미지",
+                    richContent: editDraft.richContent, category: editCategory, isAnonymous: editAnonymous, images: manifest }),
+            });
+            if (!res.ok) throw new Error((await res.json()).error || "수정에 실패했습니다.");
 
             setEditMode(false);
             // 💡 openType 뒤에 ! 를 붙여줍니다
             await openDetail(openId, openType!);
             await fetchList();
-        } catch {
-            showMessage("수정 권한이 없거나 수정에 실패했습니다.", "수정 실패");
+        } catch (e) {
+            showMessage(e instanceof Error ? e.message : "수정에 실패했습니다.", "수정 실패");
         } finally { setEditSaving(false); }
     }
 
@@ -414,7 +417,8 @@ function SupportPageContent() {
                 if (!res.ok) throw new Error("공지사항 삭제에 실패했습니다.");
             } else {
                 const guestKey = getGuestKey(openId);
-                await fetch(`/api/support/posts/${openId}`, { method: "DELETE", headers: guestKey ? { "x-guest-key": guestKey } : undefined });
+                const res = await fetch(`/api/support/posts/${openId}`, { method: "DELETE", headers: guestKey ? { "x-guest-key": guestKey } : undefined });
+                if (!res.ok) throw new Error("문의 삭제에 실패했습니다.");
             }
             setDeleteModalOpen(false); closeDetail(); await fetchList();
         } catch {
@@ -557,13 +561,13 @@ function SupportPageContent() {
 
                                 <div className="flex justify-between items-end w-full">
                                     <div className="flex gap-6">
-                                        <button
+                                        <button disabled={saving}
                                             onClick={() => { setActiveTab("notice"); closeDetail(); }}
                                             className={`text-xl sm:text-2xl font-bold pb-2 transition-colors ${activeTab === "notice" ? "text-white border-b-2 border-[#5B69FF]" : "text-gray-500 hover:text-gray-300"}`}
                                         >
                                             공지사항
                                         </button>
-                                        <button
+                                        <button disabled={saving}
                                             onClick={() => { setActiveTab("support"); closeDetail(); }}
                                             className={`text-xl sm:text-2xl font-bold pb-2 transition-colors ${activeTab === "support" ? "text-white border-b-2 border-[#5B69FF]" : "text-gray-500 hover:text-gray-300"}`}
                                         >
@@ -589,8 +593,8 @@ function SupportPageContent() {
                                         <CategoryDropdown value={noticeCategory} onChange={setNoticeCategory} />
                                     </div>
                                     <input className="w-full bg-[var(--surface-0e1015)] border border-[var(--overlay-ink)]/10 text-white rounded-lg px-4 py-3 focus:ring-1 focus:ring-[#5B69FF] focus:outline-none" placeholder="제목을 입력해주세요." value={title} onChange={(e) => setTitle(e.target.value)} />
-                                    <textarea className="w-full bg-[var(--surface-0e1015)] border border-[var(--overlay-ink)]/10 text-white rounded-lg px-4 py-3 focus:ring-1 focus:ring-[#5B69FF] focus:outline-none resize-none h-32" placeholder="공지 내용을 입력해주세요..." value={content} onChange={(e) => setContent(e.target.value)} />
-                                    <div className="flex justify-end"><button onClick={submitItem} disabled={saving || !title.trim() || !content.trim()} className="bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 text-white px-5 py-2 rounded-lg text-sm font-medium">{saving ? "등록중..." : "등록하기"}</button></div>
+                                    <PostEditor key={editorKey} board="notice" title={title} draft={drafts.notice} onChange={updateDraft} disabled={saving}/>
+                                    <div className="flex justify-end"><button onClick={submitItem} disabled={saving || !canSubmit} className="bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 text-white px-5 py-2 rounded-lg text-sm font-medium">{saving ? "등록중..." : "등록하기"}</button></div>
                                 </div>
                             </div>
                         )}
@@ -602,7 +606,7 @@ function SupportPageContent() {
                                         <label className="text-sm font-semibold text-gray-300 flex items-center gap-2"><Icons.Pencil /> 새 문의 작성</label>
                                         <label className="flex items-center gap-2 cursor-pointer select-none">
                                             <div className="relative">
-                                                <input type="checkbox" className="sr-only" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} />
+                                                <input disabled={saving} type="checkbox" className="sr-only" checked={isAnonymous} onChange={(e) => setIsAnonymous(e.target.checked)} />
                                                 <div className={`w-10 h-5 rounded-full shadow-inner transition-colors ${isAnonymous ? "bg-blue-600" : "bg-gray-600"}`} />
                                                 <div className={`absolute top-0.5 left-0.5 w-4 h-4 bg-white rounded-full transition-transform ${isAnonymous ? "translate-x-5" : ""}`} />
                                             </div>
@@ -610,8 +614,8 @@ function SupportPageContent() {
                                         </label>
                                     </div>
                                     <input className="w-full bg-[var(--surface-0e1015)] border border-[var(--overlay-ink)]/10 text-white rounded-lg px-4 py-3 focus:ring-1 focus:ring-[#5B69FF] focus:outline-none" placeholder="제목을 입력해주세요." value={title} onChange={(e) => setTitle(e.target.value)} />
-                                    <textarea className="w-full bg-[var(--surface-0e1015)] border border-[var(--overlay-ink)]/10 text-white rounded-lg px-4 py-3 focus:ring-1 focus:ring-[#5B69FF] focus:outline-none resize-none h-32" placeholder="문의 내용을 입력해주세요..." value={content} onChange={(e) => setContent(e.target.value)} />
-                                    <div className="flex justify-end"><button onClick={submitItem} disabled={saving || !title.trim() || !content.trim()} className="bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 text-white px-5 py-2 rounded-lg text-sm font-medium">{saving ? "등록중..." : "등록하기"}</button></div>
+                                    <PostEditor key={editorKey} board="support" title={title} draft={drafts.support} onChange={updateDraft} disabled={saving} anonymous={isAnonymous}/>
+                                    <div className="flex justify-end"><button onClick={submitItem} disabled={saving || !canSubmit} className="bg-blue-600 hover:bg-blue-500 disabled:bg-gray-700 text-white px-5 py-2 rounded-lg text-sm font-medium">{saving ? "등록중..." : "등록하기"}</button></div>
                                 </div>
                             </div>
                         )}
@@ -672,7 +676,7 @@ function SupportPageContent() {
                 ) : (
                     // ---------------- 상세 화면 ----------------
                     <div className="animate-in fade-in slide-in-from-bottom-4 duration-300">
-                        <button onClick={() => closeDetail()} className="text-[#5B69FF] hover:text-blue-400 flex items-center text-sm font-medium mb-8 transition-colors"><Icons.ArrowLeft /> 목록으로 돌아가기</button>
+                        <button disabled={editSaving} onClick={() => closeDetail()} className="text-[#5B69FF] hover:text-blue-400 flex items-center text-sm font-medium mb-8 transition-colors"><Icons.ArrowLeft /> 목록으로 돌아가기</button>
 
                         {openLoading || (!openPost && !openNotice) ? <DetailSkeleton /> : (
                             <>
@@ -688,24 +692,23 @@ function SupportPageContent() {
                                                     value={editTitle} onChange={(e) => setEditTitle(e.target.value)} placeholder="제목을 입력하세요"
                                                 />
                                             </div>
-                                            <textarea
-                                                className="w-full bg-[var(--surface-16181d)] border border-gray-700 text-gray-200 rounded-xl px-4 py-3 h-60 transition-all focus:outline-none focus:ring-1 focus:ring-[#5B69FF] placeholder-gray-600 resize-none leading-relaxed"
-                                                value={editContent} onChange={(e) => setEditContent(e.target.value)} placeholder="내용을 입력하세요" spellCheck={false}
-                                            />
+                                            {openType && <PostEditor board={openType} id={openId} guestKey={openType === "support" ? getGuestKey(openId) : ""}
+                                                title={editTitle} draft={editDraft} onChange={setEditDraft}
+                                                disabled={editSaving} anonymous={editAnonymous}/>}
                                             <div className="flex justify-between items-center">
                                                 {openType === "support" ? (
                                                     <label className="flex items-center gap-2 cursor-pointer select-none">
                                                         <div className="relative">
-                                                            <input type="checkbox" className="sr-only" checked={editAnonymous} onChange={(e) => setEditAnonymous(e.target.checked)} />
+                                                            <input disabled={editSaving} type="checkbox" className="sr-only" checked={editAnonymous} onChange={(e) => setEditAnonymous(e.target.checked)} />
                                                             <div className={`w-8 h-4 rounded-full transition-colors ${editAnonymous ? "bg-blue-600" : "bg-gray-600"}`} />
                                                             <div className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform ${editAnonymous ? "translate-x-4" : ""}`} />
                                                         </div>
-                                                        <span className="text-xs text-gray-400">비공개로 수정</span>
+                                                        <span className="text-xs text-gray-400">작성자 비공개</span>
                                                     </label>
                                                 ) : <div />}
                                                 <div className="flex gap-2">
-                                                    <button onClick={() => setEditMode(false)} className="px-5 py-2 text-sm text-gray-400 hover:text-white transition-colors">취소</button>
-                                                    <button onClick={saveEdit} disabled={editSaving} className="px-6 py-2 bg-[#5B69FF] hover:bg-[#4752C4] disabled:bg-gray-800 disabled:text-gray-500 rounded-lg text-sm font-bold transition-all shadow-lg shadow-blue-900/20">
+                                                    <button disabled={editSaving} onClick={() => setEditMode(false)} className="px-5 py-2 text-sm text-gray-400 hover:text-white transition-colors">취소</button>
+                                                    <button onClick={saveEdit} disabled={editSaving || !canEditSave} className="px-6 py-2 bg-[#5B69FF] hover:bg-[#4752C4] disabled:bg-gray-800 disabled:text-gray-500 rounded-lg text-sm font-bold transition-all shadow-lg shadow-blue-900/20">
                                                         {editSaving ? "저장 중..." : "수정 완료"}
                                                     </button>
                                                 </div>
@@ -735,12 +738,21 @@ function SupportPageContent() {
                                                 {/* 수정/삭제 권한 버튼 */}
                                                 {((openType === "notice" && isAdmin) || (openType === "support" && openPost?.canEdit)) && (
                                                     <div className="flex gap-2">
-                                                        <button onClick={() => setEditMode(true)} className="p-2 text-gray-400 hover:text-white transition-colors"><Icons.Pencil /></button>
+                                                        <button onClick={() => {
+                                                            const item = openType === "notice" ? openNotice : openPost;
+                                                            if (!item) return;
+                                                            setEditTitle(item.title);
+                                                            setEditDraft({ content: item.content, images: item.images ?? [], richContent: item.richContent });
+                                                            setEditAnonymous("isAnonymous" in item && item.isAnonymous);
+                                                            if ("category" in item) setEditCategory(item.category);
+                                                            setEditMode(true);
+                                                        }} className="p-2 text-gray-400 hover:text-white transition-colors"><Icons.Pencil /></button>
                                                         <button onClick={() => setDeleteModalOpen(true)} className="p-2 text-gray-400 hover:text-red-400 transition-colors"><Icons.Trash /></button>
                                                     </div>
                                                 )}
                                             </div>
-                                            <div className="pt-8 text-gray-300 whitespace-pre-wrap leading-relaxed">{openType === "notice" ? openNotice?.content : openPost?.content}</div>
+                                            {openType === "notice" && openNotice && <PostBody board="notice" {...openNotice}/>}
+                                            {openType === "support" && openPost && <PostBody board="support" {...openPost} guestKey={getGuestKey(openId)}/>}
                                         </>
                                     )}
                                 </div>

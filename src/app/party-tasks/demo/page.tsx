@@ -69,6 +69,8 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
     import TaskSidebar from "@/app/components/tasks/TaskSidebar";
     import MemoModal from "@/app/components/tasks/MemoModal";
     import RaidPlannerTab, { type RaidGroup } from "@/app/components/tasks/RaidPlannerTab";
+    import PartyScheduleTab from "@/app/components/tasks/PartyScheduleTab";
+    import type { Plans } from "@/app/lib/tasks/party-schedule";
     import { useSession } from "next-auth/react";
 
     import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
@@ -271,7 +273,7 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
             DEMO_FIXED_RAID.raidName,
             DEMO_FIXED_RAID.difficulty,
             [getDemoSlot(MOCK_PARTY_TASKS[0], 0), getDemoSlot(MOCK_PARTY_TASKS[2], 0)],
-            { isPinned: true }
+            { isPinned: true, scheduleDay: "수", scheduleTime: "20:00" }
         ),
     ];
 
@@ -280,7 +282,8 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
             "demo-temp-main",
             DEMO_TEMP_RAID.raidName,
             DEMO_TEMP_RAID.difficulty,
-            [getDemoSlot(MOCK_PARTY_TASKS[0], 0), getDemoSlot(MOCK_PARTY_TASKS[2], 0)]
+            [getDemoSlot(MOCK_PARTY_TASKS[0], 0), getDemoSlot(MOCK_PARTY_TASKS[2], 0)],
+            { scheduleDay: "토", scheduleTime: "21:00" }
         ),
         makeDemoGroup(
             "demo-temp-sub",
@@ -454,7 +457,7 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
         const [onlyRemain, setOnlyRemain] = useState(false);
         const [isCardView, setIsCardView] = useState(false);
         const [isDragEnabled, setIsDragEnabled] = useState(false); // 🔥 드래그 토글 추가
-        const [activeTab, setActiveTab] = useState<"tasks" | "planner" | "temp_planner">("tasks");
+        const [activeTab, setActiveTab] = useState<"tasks" | "planner" | "temp_planner" | "schedule">("tasks");
 
         const [editOpen, setEditOpen] = useState(false);
         const [editTarget, setEditTarget] = useState<{ memberUserId: string; charName: string; character: RosterCharacter; } | null>(null);
@@ -491,6 +494,14 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
         const [deleteConfirmOpen, setDeleteConfirmOpen] = useState(false);
         const [fixedGroups, setFixedGroups] = useState(DEMO_FIXED_GROUPS);
         const [tempGroups, setTempGroups] = useState(DEMO_TEMP_GROUPS);
+        const [demoPlans, setDemoPlans] = useState<Plans>(() => {
+            const evenings = Array.from({ length: 7 }, (_, day) =>
+                Array.from({ length: 8 }, (_, index) => day * 48 + 26 + index)).flat();
+            return {
+                [MOCK_OTHER_USER_ID_A]: { regular: evenings },
+                [MOCK_OTHER_USER_ID_B]: { regular: evenings.filter(slot => slot % 48 >= 28) },
+            };
+        });
         const assignedRaids = useMemo(() => getAssignedRaidsFromGroups([...fixedGroups, ...tempGroups]), [fixedGroups, tempGroups]);
         const [memoTarget, setMemoTarget] = useState<{
             memberUserId: string;
@@ -907,8 +918,8 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
                         </div>
                     </div>
 
-                    <div className="flex items-center justify-between px-4 sm:px-0 mb-4 border-b border-[var(--overlay-ink)]/5 sm:border-transparent">
-                        <div className="flex gap-6">
+                    <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0 mb-4 border-b border-[var(--overlay-ink)]/5 sm:border-transparent">
+                        <div className="flex gap-3 sm:gap-6">
                             <button
                                 onClick={() => setActiveTab("tasks")}
                                 className={`pb-2 text-[13px] sm:text-lg font-bold transition-colors relative ${activeTab === "tasks" ? "text-white" : "text-gray-500 hover:text-gray-300"}`}
@@ -945,9 +956,14 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
                                 </div>
                                 {activeTab === "temp_planner" && <span className="absolute bottom-0 left-0 w-full h-[2px] bg-[#5B69FF] rounded-t-md" />}
                             </div>
+                            <button onClick={() => setActiveTab("schedule")}
+                                className={"pb-2 text-[13px] sm:text-lg font-bold transition-colors relative " + (activeTab === "schedule" ? "text-white" : "text-gray-500 hover:text-gray-300")}>
+                                스케줄
+                                {activeTab === "schedule" && <span className="absolute bottom-0 left-0 w-full h-[2px] bg-[#5B69FF] rounded-t-md" />}
+                            </button>
                         </div>
                         <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
-                            {activeTab !== "tasks" && (
+                            {(activeTab === "planner" || activeTab === "temp_planner") && (
                                 <a
                                     href={DISCORD_BOT_INVITE_URL}
                                     target="_blank"
@@ -1072,6 +1088,14 @@ import { mergeAccountRosters, resolveRosterGold, getRaidCardGold, getSelectedGol
                                 </div>
                             )}
                                 </>
+                            ) : activeTab === "schedule" ? (
+                                <PartyScheduleTab userId={myUserId}
+                                    demo={{ groups: { planner: fixedGroups, temp_planner: tempGroups }, plans: demoPlans }}
+                                    onDemoChange={({ groups, plans }) => {
+                                        setFixedGroups(groups.planner);
+                                        setTempGroups(groups.temp_planner);
+                                        setDemoPlans(plans);
+                                    }}/>
                             ) : activeTab === "planner" ? (
                                 <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
                                     <RaidPlannerTab

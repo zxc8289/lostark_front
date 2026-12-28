@@ -17,6 +17,7 @@ export type PlannerCharacter = {
 };
 export type Selection = { raidName: string; difficulty: string; gateDifficulties?: GateDifficulties };
 export type PlannerGroup = Selection & {
+    scheduleVersion?: number;
     expiresAt?: number;
     id: string; groupName: string; maxMembers: number;
     slots: (PlannerCharacter | null)[];

@@ -59,7 +59,7 @@ export async function GET(
         // 변경 사항이 있을 때만 DB 업데이트
         if (JSON.stringify(originalGroups) !== JSON.stringify(processedGroups)) {
             await partiesCol.updateOne(
-                { id: partyIdNum },
+                { id: partyIdNum, temp_planner_data: originalGroups },
                 { $set: { temp_planner_data: processedGroups } }
             );
         }
@@ -85,16 +85,18 @@ export async function POST(
 
     try {
         const db = await getDb();
-        const issue = await checkPlannerSave(db, partyIdNum, (session.user as { id: string }).id, body.groups, true);
+        const snapshot: Record<string, unknown> = {};
+        const issue = await checkPlannerSave(db, partyIdNum, (session.user as { id: string }).id, body.groups, true, snapshot);
         if (issue) return NextResponse.json({ message: issue.message }, { status: issue.status });
         const partiesCol = db.collection("parties");
 
         const processedGroups = processPlannerData(body.groups);
 
-        await partiesCol.updateOne(
-            { id: partyIdNum },
+        const result = await partiesCol.updateOne(
+            { id: partyIdNum, ...snapshot },
             { $set: { temp_planner_data: processedGroups } }
         );
+        if (!result.matchedCount) return NextResponse.json({ message: "편성이 변경됐습니다. 그룹 탭을 다시 열어주세요." }, { status: 409 });
 
         return NextResponse.json({ ok: true }, { status: 200 });
     } catch (e) {

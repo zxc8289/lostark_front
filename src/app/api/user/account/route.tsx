@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getDb } from "@/db/client";
+import { deleteImages } from "@/server/image-store";
 
 export async function DELETE() {
     try {
@@ -37,14 +38,15 @@ export async function DELETE() {
         await db.collection("sessions").deleteMany({ userId: userId });
 
         // 1-5. 최종적으로 유저 프로필 삭제
-        const result = await db.collection("users").deleteOne({ id: userId });
+        const result = await db.collection("users").findOneAndDelete({ id: userId });
 
-        if (result.deletedCount === 0) {
+        if (!result) {
             // id가 아닌 _id로 저장되어 있을 경우를 대비한 2차 시도 (필요 시)
             // await db.collection("users").deleteOne({ _id: new ObjectId(userId) });
             return NextResponse.json({ error: "사용자를 찾을 수 없거나 이미 삭제되었습니다." }, { status: 404 });
         }
 
+        if (result.profileKey) await deleteImages("profile", [result.profileKey]);
         return NextResponse.json({
             success: true,
             message: "회원 탈퇴 및 모든 데이터 삭제가 완료되었습니다."

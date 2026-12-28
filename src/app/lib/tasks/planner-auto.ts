@@ -258,8 +258,8 @@ export function buildParties<T extends PlannerCharacter>(candidates: T[], size: 
     return result;
 }
 
-// Keep groups that can run on registered tasks alone. Only supplement leftover tasks up to the minimum.
-export function buildTaskParties<T extends PlannerCharacter>(registered: T[], spares: T[], size: number, minimum: number, options: AutoOptions) {
+// Reserve only the seats needed to make each group viable before distributing spare characters.
+function reserveTaskParties<T extends PlannerCharacter>(registered: T[], spares: T[], size: number, minimum: number, options: AutoOptions) {
     const min = Math.max(1, Math.min(size, Math.floor(minimum) || 1));
     const groups = buildParties(registered, size, min, options);
     if (!spares.length) return groups;
@@ -278,4 +278,36 @@ export function buildTaskParties<T extends PlannerCharacter>(registered: T[], sp
         pending = pending.filter(c => !used.has(c.name));
     }
     return groups;
+}
+
+type TaskBucket<T> = { raidName: string; registered: T[]; spares: T[]; size: number };
+
+// Difficulties of the same raid share a pool. A character can still play other raids.
+export function buildTaskBatches<T extends PlannerCharacter>(buckets: TaskBucket<T>[], minimum: number, options: AutoOptions) {
+    const usedByRaid = new Map<string, Set<string>>();
+    const batches = buckets.map(({ raidName, registered, spares, size }) => {
+        const used = usedByRaid.get(raidName) ?? new Set<string>();
+        usedByRaid.set(raidName, used);
+        const available = spares.filter(c => !used.has(c.name));
+        const groups = reserveTaskParties(registered, available, size, minimum, options);
+        for (const slots of groups) for (const c of slots) if (c) used.add(c.name);
+        return { groups, available, used };
+    });
+
+    // Give groups with fewer eligible candidates first choice of the remaining seats.
+    for (const { groups, available, used } of [...batches].sort((a, b) => a.available.length - b.available.length)) {
+        for (const [index, slots] of groups.entries()) {
+            if (!slots.includes(null)) continue;
+            const remaining = available.filter(c => !used.has(c.name));
+            if (!remaining.length) break;
+            const filled = fillGroup(slots, remaining, options);
+            groups[index] = filled;
+            for (const c of filled) if (c) used.add(c.name);
+        }
+    }
+    return batches.map(({ groups }) => groups);
+}
+
+export function buildTaskParties<T extends PlannerCharacter>(registered: T[], spares: T[], size: number, minimum: number, options: AutoOptions) {
+    return buildTaskBatches([{ raidName: "", registered, spares, size }], minimum, options)[0];
 }

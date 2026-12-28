@@ -72,6 +72,7 @@ import { useGlobalWebSocket } from "@/app/components/WebSocketProvider";
 import { arrayMove, SortableContext, useSortable, verticalListSortingStrategy } from "@dnd-kit/sortable";
 import { closestCenter, DndContext, DragEndEvent, PointerSensor, useSensor, useSensors } from "@dnd-kit/core";
 import RaidPlannerTab, { type RaidGroup } from "@/app/components/tasks/RaidPlannerTab";
+import PartyScheduleTab, { ScheduleSkeleton } from "@/app/components/tasks/PartyScheduleTab";
 import MemoModal from "@/app/components/tasks/MemoModal";
 import type { PartyRaidAssignments } from "@/app/lib/tasks/party-assignments";
 
@@ -398,13 +399,13 @@ export default function PartyDetailPage() {
     const [isDragEnabled, setIsDragEnabled] = useState(false);
     const [orderTick, setOrderTick] = useState(0);
 
-    const [activeTab, setActiveTab] = useState<"tasks" | "planner" | "temp_planner">("tasks");
+    const [activeTab, setActiveTab] = useState<"tasks" | "planner" | "temp_planner" | "schedule">("tasks");
     const [focusGroupId, setFocusGroupId] = useState<string | null>(null);
 
     useEffect(() => {
         const query = new URLSearchParams(window.location.search);
         const tab = query.get("tab");
-        if (tab === "planner" || tab === "temp_planner") {
+        if (tab === "planner" || tab === "temp_planner" || tab === "schedule") {
             setActiveTab(tab);
             setFocusGroupId(query.get("group"));
         }
@@ -2150,7 +2151,7 @@ export default function PartyDetailPage() {
                         <div className="h-4 w-72 rounded bg-[var(--overlay-ink)]/5" />
                     </div>
 
-                    <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+                    {activeTab === "schedule" ? <ScheduleSkeleton/> : <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
                         {[1, 2, 3, 4, 5, 6].map((i) => (
                             <div
                                 key={i}
@@ -2169,7 +2170,7 @@ export default function PartyDetailPage() {
                                 </div>
                             </div>
                         ))}
-                    </div>
+                    </div>}
                 </div>
             </div>
         );
@@ -2294,8 +2295,8 @@ export default function PartyDetailPage() {
 
 
                 </div>
-                <div className="flex items-center justify-between px-4 sm:px-0 mb-4 border-b border-[var(--overlay-ink)]/5 sm:border-transparent">
-                    <div className="flex gap-6">
+                <div className="flex flex-wrap items-center justify-between gap-2 px-4 sm:px-0 mb-4 border-b border-[var(--overlay-ink)]/5 sm:border-transparent">
+                    <div className="flex gap-3 sm:gap-6">
                         <button
                             onClick={() => setActiveTab("tasks")}
                             className={`pb-2 text-[13px] sm:text-lg font-bold transition-colors relative ${ // 🔥 text-lg -> text-[15px] sm:text-lg 로 수정
@@ -2351,9 +2352,14 @@ export default function PartyDetailPage() {
                                 <span className="absolute bottom-0 left-0 w-full h-[2px] bg-[#5B69FF] rounded-t-md" />
                             )}
                         </div>
+                        <button onClick={() => setActiveTab("schedule")}
+                            className={"pb-2 text-[13px] sm:text-lg font-bold transition-colors relative " + (activeTab === "schedule" ? "text-white" : "text-gray-500 hover:text-gray-300")}>
+                            스케줄
+                            {activeTab === "schedule" && <span className="absolute bottom-0 left-0 w-full h-[2px] bg-[#5B69FF] rounded-t-md" />}
+                        </button>
                     </div>
                     <div className="flex items-center gap-2 mb-1.5 sm:mb-2">
-                        {activeTab !== "tasks" && (
+                        {(activeTab === "planner" || activeTab === "temp_planner") && (
                             <a
                                 href={DISCORD_BOT_INVITE_URL}
                                 target="_blank"
@@ -2595,6 +2601,12 @@ export default function PartyDetailPage() {
                         </div>
 
                     </div>
+                ) : activeTab === "schedule" ? (
+                    <PartyScheduleTab key={party.id} partyId={party.id} userId={myUserId}
+                        onMove={(groups) => {
+                            setAssignmentGroups(groups);
+                            setPlannerRealtimeUpdate(null);
+                        }}/>
                 ) : activeTab === "planner" ? (
                     <div className="w-full animate-in fade-in slide-in-from-bottom-4 duration-300">
                         {/* 🔥 key="planner" 를 추가해서 완전히 독립된 컴포넌트로 인식시킵니다 */}

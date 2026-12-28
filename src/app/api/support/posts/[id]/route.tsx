@@ -8,26 +8,26 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getReplyActor } from "@/server/reply-permissions";
 import { canManageReply } from "@/server/reply-authorization";
-import crypto from "crypto";
+import { ownsSupportPost } from "@/server/support-owner";
+import { authorImages } from "@/server/author-images";
+import { formattedPost } from "@/server/post-content";
+import { deleteImages, ImageError, imageError, saveAttachments } from "@/server/image-store";
 
 type PostStatus = "대기중" | "확인" | "답변완료";
-
-const GUEST_SALT = process.env.SUPPORT_GUEST_SALT || "dev-guest-salt";
 
 function toObjectId(id: string) {
     if (!ObjectId.isValid(id)) return null;
     return new ObjectId(id);
 }
-function hashGuestKey(key: string) {
-    return crypto.createHash("sha256").update(`${GUEST_SALT}:${key}`).digest("hex");
-}
-function safePostWithPerm(p: Document, canEdit: boolean) {
+function safePostWithPerm(p: Document, canEdit: boolean, isAdmin: boolean) {
     const isAnon = !!p.isAnonymous;
 
     return {
         id: String(p._id),
         title: p.title,
         content: p.content,
+        richContent: p.richContent,
+        images: !isAnon || canEdit || isAdmin ? p.images ?? [] : [],
         author: p.authorName,
         authorImage: isAnon ? null : (p.authorImage ?? null),
         isAnonymous: !!p.isAnonymous,
@@ -46,18 +46,7 @@ async function getPerm(req: Request, post: Document) {
     const session = await getServerSession(authOptions);
     const userId = (session?.user as { id?: string } | undefined)?.id || null;
 
-    // 로그인 사용자 글 소유권
-    if (userId && post?.authorId && String(post.authorId) === String(userId)) return true;
-
-    // 비회원 글 소유권 (x-guest-key)
-    if (post?.isGuest && post?.guestKeyHash) {
-        const key = (req.headers.get("x-guest-key") || "").trim();
-        if (!key) return false;
-        const hashed = hashGuestKey(key);
-        return hashed === post.guestKeyHash;
-    }
-
-    return false;
+    return ownsSupportPost(req, post, userId);
 }
 
 export async function GET(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -89,6 +78,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         .sort({ createdAt: 1 })
         .toArray();
     const replyActor = await getReplyActor();
+    const avatar = await authorImages(db, [post, ...repliesRows]);
 
     const replies = repliesRows.map((r) => ({
         id: String(r._id),
@@ -96,7 +86,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         parentId: r.parentId ? String(r.parentId) : null,
         content: r.content,
         author: r.author || "관리자",
-        authorImage: r.authorImage || null,
+        authorImage: avatar(r),
         isStaff: !!r.isStaff,
         isDeleted: !!r.isDeleted,
         canEdit: canManageReply(r, replyActor),
@@ -104,7 +94,8 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         updatedAt: r.updatedAt ? new Date(r.updatedAt).toISOString() : null,
     }));
 
-    return NextResponse.json({ ok: true, post: safePostWithPerm(post, canEdit), replies });
+    return NextResponse.json({ ok: true, post: safePostWithPerm({ ...post, authorImage: avatar(post) }, canEdit, replyActor.isAdmin), replies },
+        { headers: { "Cache-Control": "private, no-store" } });
 }
 
 export async function PATCH(req: Request, { params }: { params: Promise<{ id: string }> }) {
@@ -120,7 +111,7 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     const content = body?.content != null ? String(body.content).trim().slice(0, 5000) : null;
     const isAnonymous = body?.isAnonymous != null ? !!body.isAnonymous : null;
 
-    if (title === null && content === null && isAnonymous === null) {
+    if (title === null && content === null && isAnonymous === null && body?.images === undefined) {
         return NextResponse.json({ ok: false, error: "nothing to update" }, { status: 400 });
     }
 
@@ -153,7 +144,15 @@ export async function PATCH(req: Request, { params }: { params: Promise<{ id: st
     if (content !== null) $set.content = content;
     if (isAnonymous !== null) $set.isAnonymous = isAnonymous;
 
-    await db.collection("support_posts").updateOne({ _id }, { $set });
+    try {
+        await saveAttachments("support", body.images, post.images ?? [], async images => {
+            const format = content !== null || body.images !== undefined
+                ? formattedPost("support", body.richContent, images) : {};
+            const result = await db.collection("support_posts").updateOne(
+                { _id, images: post.images ?? null }, { $set: { ...$set, images, ...format } });
+            if (!result.matchedCount) throw new ImageError("글이 변경됐어요. 다시 열어주세요.", 409);
+        });
+    } catch (error) { return imageError(error); }
     return NextResponse.json({ ok: true });
 }
 
@@ -169,7 +168,8 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
     const canDelete = await getPerm(req, post);
     if (!canDelete) return NextResponse.json({ ok: false, error: "forbidden" }, { status: 403 });
 
-    await db.collection("support_posts").deleteOne({ _id });
+    const deleted = await db.collection("support_posts").findOneAndDelete({ _id });
+    if (deleted) await deleteImages("support", deleted.images ?? []);
     await db.collection("support_replies").deleteMany({ postId: _id });
 
     return NextResponse.json({ ok: true });

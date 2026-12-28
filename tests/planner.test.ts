@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import type { Db } from "mongodb";
 import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerRaidEntries, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
-import { buildParties, buildTaskParties, compositionScore, fillGroup, isSupporter, TRACER_SYNERGY } from "../src/app/lib/tasks/planner-auto";
+import { buildParties, buildTaskBatches, buildTaskParties, compositionScore, fillGroup, isSupporter, TRACER_SYNERGY } from "../src/app/lib/tasks/planner-auto";
 import { getCommonGateDifficulty, getSelectionLabel } from "../src/app/lib/tasks/raid-gates";
 import { sortRaidEntriesByPriority } from "../src/app/lib/tasks/raid-utils";
 import { raidInformation } from "../src/server/data/raids";
@@ -92,10 +92,16 @@ test("new groups distribute scarce roles and alts before enforcing minimum size"
     assert.equal(buildParties([...six, healer("G"), healer("H")],8,4,strict)[0].filter(Boolean).length, 8);
 });
 
-test("auto setup borrows only the missing number of distinct users for registered tasks", () => {
+test("최소 4명으로 설정한 8인 레이드에 대기 중인 다섯 번째 유저를 한 번만 편성한다", () => {
     const registered = [char("A"), char("B"), char("C"), healer("D")];
     const spares = [char("A2", "A"), char("E"), char("E2", "E")];
-    assert.deepEqual(buildTaskParties(registered, spares, 8, 4, relaxed), buildParties(registered, 8, 4, relaxed));
+    for (const options of [relaxed, strict, { ...relaxed, sort: "cp" as const }]) {
+        const [slots] = buildTaskParties(registered, spares, 8, 4, options);
+        assert.equal(slots.filter(Boolean).length, 5);
+        assert.equal(slots.slice(4).filter(Boolean).length, 1);
+        assert.equal(slots.filter(c => c?.ownerId === "E").length, 1);
+        assert.ok(registered.every(c => slots.includes(c)));
+    }
     const [party] = buildTaskParties(registered, spares, 8, 5, relaxed);
     const members = party.filter((c): c is PlannerCharacter => !!c);
     assert.equal(members.length, 5);
@@ -103,8 +109,22 @@ test("auto setup borrows only the missing number of distinct users for registere
     assert.equal(members.filter(c => c.ownerId === "E").length, 1);
     assert.deepEqual(buildTaskParties(registered, spares, 8, 6, relaxed), []);
     assert.deepEqual(buildTaskParties([], spares, 8, 2, relaxed), []);
-    const [limited] = buildTaskParties(registered, [...spares, healer("F")], 8, 5, relaxed);
-    assert.equal(limited.filter(Boolean).length, 5);
+    const [six] = buildTaskParties(registered, [...spares, healer("F")], 8, 5, relaxed);
+    assert.equal(six.filter(Boolean).length, 6);
+    const [full] = buildTaskParties(registered, [...spares, ...Array.from("FGHI", n => char(n))], 8, 4, relaxed);
+    assert.equal(full.filter(Boolean).length, 8);
+});
+
+test("여러 난이도의 최소 인원을 먼저 확보한 다음 빈자리를 채운다", () => {
+    const shared = char("공통");
+    const first = { raidName: "벨가르딘", registered: Array.from("ABCD", n => char(n)), spares: [shared, char("추가")], size: 8 };
+    const second = { ...first, registered: Array.from("EFG", n => char(n)), spares: [shared] };
+    const other = { ...second, raidName: "세르카", size: 4 };
+    const [[a], [b], [c]] = buildTaskBatches([first, second, other], 4, relaxed);
+    assert.equal(a.filter(Boolean).length, 5);
+    assert.equal(b.filter(Boolean).length, 4);
+    assert.ok(!a.includes(shared) && b.includes(shared) && c.includes(shared));
+    assert.equal(new Set([...a,...b].filter(Boolean).map(x => x?.name)).size, 9);
 });
 
 test("supplemental characters respect role limits and cannot be reused across groups", () => {

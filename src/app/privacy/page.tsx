@@ -39,6 +39,10 @@ export default function PrivacyPage() {
                                 <p className="text-xs text-gray-300">서버 ID, 서버명, 채널 ID, 채널명, 명령어 및 버튼 사용 기록</p>
                             </div>
                             <div className="p-3 rounded-lg bg-black/20 border border-[var(--overlay-ink)]/5 md:col-span-2">
+                                <span className="text-[10px] text-gray-500 font-bold block mb-1">이미지 등록 시</span>
+                                <p className="text-xs text-gray-300">직접 등록한 프로필과 게시글 이미지는 크기를 조정해 서버에 저장합니다. 문의에서 작성자 비공개를 선택하면 첨부 이미지는 작성자와 관리자만 볼 수 있고, 제목과 본문은 공개됩니다.</p>
+                            </div>
+                            <div className="p-3 rounded-lg bg-black/20 border border-[var(--overlay-ink)]/5 md:col-span-2">
                                 <span className="text-[10px] text-gray-500 font-bold block mb-1">수집하지 않는 항목</span>
                                 <p className="text-xs text-gray-300">디스코드 비밀번호, 전화번호, 결제 정보, 개인 메시지 내용 등 민감 정보</p>
                             </div>
@@ -58,6 +62,7 @@ export default function PrivacyPage() {
                         </div>
                         <ul className="space-y-2 text-gray-400">
                             <li>• 사용자 식별 및 서비스 이용 기록(숙제 현황 등) 저장</li>
+                            <li>• 프로필 표시 및 게시글 이미지 첨부 기능 제공</li>
                             <li>• 파티 숙제, 레이드 그룹, 디스코드 모집글 기능 제공</li>
                             <li>• 디스코드 봇의 명령어 사용량, 서버 및 채널 연동 상태 확인</li>
                             <li>• 부정 이용 방지 및 안정적인 서비스 환경 제공</li>

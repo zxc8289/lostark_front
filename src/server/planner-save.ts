@@ -2,7 +2,8 @@ import type { Db } from "mongodb";
 import { normalizeRaidGroups } from "@/app/lib/tasks/raid-gates";
 import { plannerStats, validatePlanner, type PlannerCharacter, type PlannerGroup } from "@/app/lib/tasks/planner";
 
-export async function checkPlannerSave(db: Db, partyId: number, userId: string, groups: PlannerGroup[], temporary: boolean) {
+export async function checkPlannerSave(db: Db, partyId: number, userId: string, groups: PlannerGroup[], temporary: boolean,
+    snapshot?: Record<string, unknown>) {
     const members = await db.collection("party_members").find({ party_id: partyId }, { projection: { user_id: 1 } }).toArray();
     const owners = members.map(m => m.user_id);
     if (!owners.includes(userId)) return { status: 403, message: "파티 멤버만 편성을 저장할 수 있습니다." };
@@ -13,6 +14,16 @@ export async function checkPlannerSave(db: Db, partyId: number, userId: string, 
     const [previous, other] = temporary ? [temp, fixed] : [fixed, temp];
     const issue = validatePlanner(groups, previous, other);
     if (issue) return { status: 400, message: issue };
+    for (const group of groups) {
+        const saved = previous.find(g => g.id === group.id);
+        if (saved && saved.scheduleVersion !== group.scheduleVersion) {
+            return { status: 409, message: "스케줄이 변경됐습니다. 그룹 탭을 다시 열어 최신 일정을 확인해주세요." };
+        }
+    }
+    if (snapshot) {
+        snapshot.planner_data = row.planner_data ?? null;
+        snapshot.temp_planner_data = row.temp_planner_data ?? null;
+    }
 
     // Use server-side rosters even if the browser sends a stale profile.
     const chars = groups.flatMap(g => g.slots).filter((c): c is PlannerCharacter => !!c);
