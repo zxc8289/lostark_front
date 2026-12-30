@@ -89,7 +89,8 @@ export function getWeeklyGoldRaidOptions(): WeeklyGoldRaidOption[] {
         )
         .filter((option) => option.totalGold > 0)
         .sort((a, b) => {
-            if (b.level !== a.level) return b.level - a.level;
+            const threshold = (b.entryCombatPower ?? b.level) - (a.entryCombatPower ?? a.level);
+            if (threshold) return threshold;
             if (b.totalGold !== a.totalGold) return b.totalGold - a.totalGold;
             return b.releaseDate.localeCompare(a.releaseDate);
         });

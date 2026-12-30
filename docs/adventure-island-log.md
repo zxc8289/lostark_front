@@ -10,6 +10,7 @@
 | 2026-12-26 | 트라이얼 아일랜드 | 트라이얼 아일랜드 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [07:05 인벤 트라이얼 후기](https://www.inven.co.kr/board/lostark/6271/4429028), [07:37 모험 섬 가위바위보 후기](https://www.inven.co.kr/board/lostark/6271/4429087)와 [공식 섬 설명](https://lostark.game.onstove.com/News/Notice/Views/13623) 대조 |
 | 2026-12-27 | 니헬타로프의 그늘 | 니헬타로프의 그늘 | 12월 24일 사용자 제공 스케줄 콘텐츠 화면, [08:57 섬 이름이 나온 보상 질문](https://www.inven.co.kr/board/lostark/6271/4433820), [11:04 당일 모험 섬 글과 댓글](https://www.inven.co.kr/board/lostark/6271/4434316)에서 수요일과 같은 섬이라는 언급 및 보스 기믹을 [12월 23일 공략](https://www.inven.co.kr/board/lostark/4821/111154)과 대조 |
 | 2026-12-28 | | 아누스의 보물섬 | [12:42 인벤 당일 6판 후기](https://www.inven.co.kr/board/lostark/6271/4439371)에서 오늘 열린 보물섬을 ‘야누스의 보물섬’으로 표기했다. [공식 공지의 모험 섬 4종 목록](https://lostark.game.onstove.com/News/Notice/Views/13623)에서 유일한 보물섬인 ‘아누스의 보물섬’으로 기록했다. |
+| 2026-12-29 | | 트위스터 섬 | [11:55 인벤 트위스터 섬 플레이 글](https://www.inven.co.kr/board/lostark/6271/4443212)에서 섬 이름과 판당 보급품 드론 등장 경험을 확인했다. [10:07 모험 섬 완료 후기](https://www.inven.co.kr/board/lostark/6271/4442763)는 ‘회오리섬’이라는 별칭을 써서 보조 근거로만 참고했다. |
 
 ## 순환 검증
 

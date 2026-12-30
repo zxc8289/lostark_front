@@ -23,7 +23,7 @@ import type { PartyMemberTasks } from "@/app/party-tasks/[partyId]/page";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 import {
     getCommonGateDifficulty, getGateDifficulty, getRaidGateIndices, getSelectedRaidGates, getSelectionLabel, plannerDifficultyLabel,
-    normalizeRaidGroups, getSelectionEntryRequirements, getSelectionSignature, meetsRaidEntryRequirements,
+    normalizeRaidGroups, getSelectionEntryRequirements, getSelectionSignature, raidEntryLabel,
     type GateDifficulties, type RaidDifficultySelection,
 } from "@/app/lib/tasks/raid-gates";
 import {
@@ -634,13 +634,15 @@ export default function RaidPlannerTab({
         });
     }, [partyTasks]);
 
-    const partyAverageItemLevel = useMemo(() => {
-        const levels = baseCharacters
-            .map((char: any) => Number(char.itemLevelNum || 0))
-            .filter((level) => Number.isFinite(level) && level > 0);
-
-        if (!levels.length) return 0;
-        return levels.reduce((sum, level) => sum + level, 0) / levels.length;
+    const partyAverage = useMemo(() => {
+        const average = (stats: number[]) => {
+            const known = stats.filter(value => value > 0);
+            return known.length ? known.reduce((sum, value) => sum + value, 0) / known.length : 0;
+        };
+        return {
+            itemLevel: average(baseCharacters.map(char => char.itemLevelNum)),
+            combatPower: average(baseCharacters.map(char => parseCP(char.combatPower))),
+        };
     }, [baseCharacters]);
 
     const raidSelectEntries = useMemo(() => {
@@ -650,8 +652,8 @@ export default function RaidPlannerTab({
             return raidName.toLowerCase().includes(query) || info.kind.toLowerCase().includes(query);
         });
 
-        return sortRaidEntriesByPriority(entries, raidSelectSortMode, partyAverageItemLevel);
-    }, [partyAverageItemLevel, raidSelectSearch, raidSelectSortMode]);
+        return sortRaidEntriesByPriority(entries, raidSelectSortMode, partyAverage.itemLevel, partyAverage.combatPower);
+    }, [partyAverage, raidSelectSearch, raidSelectSortMode]);
 
 
     const allAvailableRaidDiffs = useMemo(() => {
@@ -1287,8 +1289,7 @@ export default function RaidPlannerTab({
                 sourceGroup = groups.find(g => g.id === sourceGroupId);
             }
 
-            const entryRequirements = getSelectionEntryRequirements(targetGroup.raidName, groupSelection(targetGroup));
-            if (!meetsRaidEntryRequirements(entryRequirements, char.itemLevelNum || 0, char.combatPower)) {
+            if (!canEnter(targetGroup, char)) {
                 alert("레이드 입장 조건을 충족하지 않아 배치할 수 없습니다.");
                 return;
             }
@@ -1317,8 +1318,7 @@ export default function RaidPlannerTab({
             }
 
             if (sourceGroup && existingChar && sourceGroup.id !== targetGroup.id) {
-                const sourceRequirements = getSelectionEntryRequirements(sourceGroup.raidName, groupSelection(sourceGroup));
-                if (!validPartySelection(sourceGroup) || !meetsRaidEntryRequirements(sourceRequirements, existingChar.itemLevelNum || 0, existingChar.combatPower)) {
+                if (!canEnter(sourceGroup, existingChar)) {
                     alert("교체할 캐릭터가 출발지 그룹의 입장 조건을 충족하지 않습니다.");
                     return;
                 }
@@ -1377,10 +1377,7 @@ export default function RaidPlannerTab({
     const guestRequirements = guestTargetGroup
         ? getSelectionEntryRequirements(guestTargetGroup.raidName, groupSelection(guestTargetGroup))
         : { level: 0 };
-    const guestEntryLabel = [
-        guestRequirements.level > 0 && `Lv. ${guestRequirements.level}`,
-        guestRequirements.entryCombatPower && `전투력 ${guestRequirements.entryCombatPower.toLocaleString()}`,
-    ].filter(Boolean).join(" / ");
+    const guestEntryLabel = raidEntryLabel(guestRequirements);
 
     if (isLoading) {
         return (
@@ -2131,7 +2128,7 @@ export default function RaidPlannerTab({
                                 <div>
                                     <div className="text-xs font-bold text-gray-300">정렬 기준</div>
                                     <div className="text-[11px] text-gray-500">
-                                        파티 평균 Lv. {partyAverageItemLevel > 0 ? Math.round(partyAverageItemLevel).toLocaleString() : "-"} 기준
+                                        파티 평균 전투력 {partyAverage.combatPower.toLocaleString("ko-KR", { maximumFractionDigits: 2 })} 기준
                                     </div>
                                 </div>
                                 <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-0f1116)] p-1">
@@ -2241,7 +2238,7 @@ export default function RaidPlannerTab({
                                                                         <span>{plannerDifficultyLabel(raidName, diff)}</span>
                                                                         {diffInfo && !diffInfo.pending && (
                                                                             <span className="text-[9px] sm:text-[10px] font-medium tabular-nums opacity-80">
-                                                                                {diffInfo.level}{diffInfo.entryCombatPower ? " · " + diffInfo.entryCombatPower : ""}
+                                                                                {raidEntryLabel(diffInfo)}
                                                                             </span>
                                                                         )}
                                                                     </button>

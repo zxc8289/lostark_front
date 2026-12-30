@@ -1,7 +1,7 @@
     // app/lib/tasks/raid-utils.ts
     import { raidInformation, type DifficultyKey } from "@/server/data/raids";
     import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-    import { getSelectedRaidGates, getSelectionLevel, type RaidSortMode, compareRaidRewards, bestAvailableDifficulty } from "@/app/lib/tasks/raid-gates";
+    import { getSelectedRaidGates, getSelectionLevel, type RaidSortMode, compareRaidRewards, bestAvailableDifficulty, meetsRaidEntryRequirements } from "@/app/lib/tasks/raid-gates";
     import type { RosterCharacter } from "@/app/components/AddAccount";
     import { groupByServer, isGateBonusSelected, resolveRosterGold, rosterItemLevel, getNetGateGold, getRaidGoldMode, getSelectedGoldRaids, isRaidGoldEligible, MAX_GOLD_CHARACTERS, raidRewardPolicy } from "./raid-reward-policy";
 
@@ -73,7 +73,7 @@
     export type RaidPrioritySortMode = "recommended" | "levelDesc" | "levelAsc";
 
     export const RAID_PRIORITY_SORT_OPTIONS: { key: RaidPrioritySortMode; label: string }[] = [
-        { key: "recommended", label: "템렙 추천순" },
+        { key: "recommended", label: "전투력 추천순" },
         { key: "levelDesc", label: "레이드 높은순" },
         { key: "levelAsc", label: "레이드 낮은순" },
     ];
@@ -96,67 +96,47 @@
         return levels.length ? Math.min(...levels) : Number.MAX_SAFE_INTEGER;
     }
 
-    function getBestEligibleRaidSortKey(info: (typeof raidInformation)[string], itemLevel: number) {
-        const effectiveItemLevel = Number.isFinite(itemLevel) && itemLevel > 0 ? itemLevel : Number.MAX_SAFE_INTEGER;
-        const available = Object.values(info.difficulty)
-            .filter((difficulty) => difficulty && difficulty.level <= effectiveItemLevel)
-            .map((difficulty) => ({
-                level: difficulty!.level,
-                gold: (difficulty!.gates ?? []).reduce(
-                    (sum, gate) => sum + (gate.gold ?? 0) + (gate.boundGold ?? 0),
-                    0
-                ),
-            }))
-            .sort((a, b) => {
-                if (b.level !== a.level) return b.level - a.level;
-                return b.gold - a.gold;
-            });
-
-        if (available[0]) {
-            return {
-                eligible: true,
-                level: available[0].level,
-                gold: available[0].gold,
-                nextLevel: available[0].level,
-            };
+    function getBestEligibleRaidSortKey(info: RaidInfoEntry[1], itemLevel: number, combatPower?: number | string) {
+        let best = -1;
+        let gold = 0;
+        let minimum = Infinity;
+        for (const d of Object.values(info.difficulty)) {
+            if (!d || d.pending) continue;
+            const threshold = d.entryCombatPower ?? d.level;
+            minimum = Math.min(minimum, threshold);
+            if (!meetsRaidEntryRequirements(d, itemLevel, combatPower)) continue;
+            const reward = d.gold + d.boundGold;
+            if (threshold > best || (threshold === best && reward > gold)) {
+                best = threshold;
+                gold = reward;
+            }
         }
-
-        return {
-            eligible: false,
-            level: 0,
-            gold: 0,
-            nextLevel: getRaidMinLevel(info),
-        };
+        return { best, gold, minimum };
     }
 
     export function sortRaidEntriesByPriority<T extends RaidInfoEntry>(
         entries: T[],
         sortMode: RaidPrioritySortMode,
-        itemLevel: number
+        itemLevel: number,
+        combatPower?: number | string,
     ): T[] {
         return [...entries].sort((a, b) => {
             const [raidNameA, infoA] = a;
             const [raidNameB, infoB] = b;
 
             if (isRaidGoldEligible(raidNameA) !== isRaidGoldEligible(raidNameB)) return isRaidGoldEligible(raidNameA) ? -1 : 1;
-        if (sortMode === "levelDesc") {
+            if (sortMode === "levelDesc") {
                 const levelDiff = getRaidMaxLevel(infoB) - getRaidMaxLevel(infoA);
                 if (levelDiff !== 0) return levelDiff;
             } else if (sortMode === "levelAsc") {
                 const levelDiff = getRaidMinLevel(infoA) - getRaidMinLevel(infoB);
                 if (levelDiff !== 0) return levelDiff;
             } else {
-                const keyA = getBestEligibleRaidSortKey(infoA, itemLevel);
-                const keyB = getBestEligibleRaidSortKey(infoB, itemLevel);
-
-                if (keyA.eligible !== keyB.eligible) return keyA.eligible ? -1 : 1;
-
-                if (keyA.eligible && keyB.eligible) {
-                    if (keyB.level !== keyA.level) return keyB.level - keyA.level;
-                    if (keyB.gold !== keyA.gold) return keyB.gold - keyA.gold;
-                } else if (keyA.nextLevel !== keyB.nextLevel) {
-                    return keyA.nextLevel - keyB.nextLevel;
-                }
+                const keyA = getBestEligibleRaidSortKey(infoA, itemLevel, combatPower);
+                const keyB = getBestEligibleRaidSortKey(infoB, itemLevel, combatPower);
+                if (keyA.best !== keyB.best) return keyB.best - keyA.best;
+                if (keyA.gold !== keyB.gold) return keyB.gold - keyA.gold;
+                if (keyA.best < 0 && keyA.minimum !== keyB.minimum) return keyA.minimum - keyB.minimum;
             }
 
             const releaseA = infoA.releaseDate || "2000-01-01";

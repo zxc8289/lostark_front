@@ -8,17 +8,26 @@ export type RaidDifficultySelection = {
 };
 
 type RaidEntryRequirements = {
+    // 2부의 level은 기존 레이드 정렬용으로만 남겨 둔다.
     level: number;
     entryCombatPower?: number;
 };
+
+export function raidEntryLabel({ level, entryCombatPower }: RaidEntryRequirements) {
+    return entryCombatPower !== undefined
+        ? `전투력 ${entryCombatPower.toLocaleString("ko-KR")}`
+        : level > 0 ? `Lv. ${level}` : "";
+}
 
 export function meetsRaidEntryRequirements(
     requirements: RaidEntryRequirements,
     itemLevel: number,
     combatPower?: string | number,
 ) {
-    if (!Number.isFinite(itemLevel) || itemLevel < requirements.level) return false;
-    if (requirements.entryCombatPower === undefined) return true;
+    // 12/30 이후 2부 엔드 콘텐츠는 입장 전투력만 검사한다. 1부는 기존 레벨 조건을 유지한다.
+    if (requirements.entryCombatPower === undefined) {
+        return Number.isFinite(itemLevel) && itemLevel >= requirements.level;
+    }
 
     const power = Number(String(combatPower ?? "").replace(/,/g, ""));
     return Number.isFinite(power) && power >= requirements.entryCombatPower;
@@ -161,8 +170,8 @@ export function bestAvailableDifficulty(raidName: string, ilvl: number, power?: 
     return (Object.keys(options) as DifficultyKey[]).flatMap(difficulty => {
         const d = options[difficulty];
         if (!d || d.pending || !meetsRaidEntryRequirements(d, ilvl, power)) return [];
-        return [{ raidName, difficulty, gold: d.gold, totalGold: d.gold + d.boundGold, level: d.level }];
-    }).sort((a,b) => compareRaidRewards(a,b,sort,boundOnly) || b.level - a.level)[0]?.difficulty;
+        return [{ raidName, difficulty, gold: d.gold, totalGold: d.gold + d.boundGold, threshold: d.entryCombatPower ?? d.level }];
+    }).sort((a,b) => compareRaidRewards(a,b,sort,boundOnly) || b.threshold - a.threshold)[0]?.difficulty;
 }
 
 // 기존 16인 파티를 읽을 때 두 번째 8명의 배정과 예약을 유지한다.

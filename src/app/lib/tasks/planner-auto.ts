@@ -178,7 +178,9 @@ function fill<T extends PlannerCharacter>(slots: (T | null)[], pool: T[], quota:
         const target = (average * slots.length - slots.reduce((sum, c) => sum + parseCP(c?.combatPower), 0)) / remaining;
         const ranked = pool.filter(c => !used.has(c.ownerId) && isSupporter(c) === support).map(c => {
             const cp = parseCP(c.combatPower);
-            const score = target > 0 && cp ? 10000 - Math.abs(cp - target) / target * (options.sort === "cp" ? 30000 : 10000) : c.itemLevelNum ?? 0;
+            const score = cp && target > 0
+                ? 10000 - Math.abs(cp - target) / target * (options.sort === "cp" ? 30000 : 10000)
+                : cp ? -cp : c.itemLevelNum ?? 0;
             const duplicate = c.className && party.some(m => m.className === c.className && isSupporter(m) === support);
             return { c, score: score + compositionScore(c, party, options), duplicate: !!duplicate };
         }).sort((a,b) => Number(a.duplicate) - Number(b.duplicate) || b.score - a.score);

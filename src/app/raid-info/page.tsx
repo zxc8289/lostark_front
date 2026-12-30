@@ -249,18 +249,19 @@ export default function RaidInfoPage() {
 
                             <div className="flex items-center gap-x-4 sm:gap-x-6 gap-y-3 text-right ml-auto sm:ml-0 self-end sm:self-auto flex-wrap justify-end">
                                 <dl className="flex basis-full sm:basis-auto justify-end gap-4 sm:gap-6 whitespace-nowrap">
-                                    {!!currentDiffData?.entryCombatPower && (
+                                    {currentDiffData?.entryCombatPower !== undefined ? (
                                         <div>
-                                            <dt className="text-xs text-gray-500">전투력</dt>
-                                            <dd className="text-gray-200 font-medium text-lg">{currentDiffData.entryCombatPower}</dd>
+                                            <dt className="text-xs text-gray-500">입장 전투력</dt>
+                                            <dd className="text-gray-200 font-medium text-lg">{currentDiffData.entryCombatPower.toLocaleString("ko-KR")}</dd>
+                                        </div>
+                                    ) : currentDiffData && (
+                                        <div>
+                                            <dt className="text-xs text-gray-500">입장 레벨</dt>
+                                            <dd className="text-gray-200 font-medium text-lg">
+                                                {currentDiffData.level} <span className="text-xs">Lv</span>
+                                            </dd>
                                         </div>
                                     )}
-                                    <div>
-                                        <dt className="text-xs text-gray-500">입장 레벨</dt>
-                                        <dd className="text-gray-200 font-medium text-lg">
-                                            {currentDiffData?.level} <span className="text-xs">Lv</span>
-                                        </dd>
-                                    </div>
                                 </dl>
 
                                 {hasGoldReward && currentDiffData && (

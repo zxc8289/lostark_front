@@ -6,7 +6,7 @@ import { CRAFT_OUTPUTS, winterRecipe } from "../src/app/lib/calculators/craft-re
 import { GEM_NAMES, WINTER_GEM_RECIPES } from "../src/app/lib/calculators/gem-comparison";
 import { changeTaskRuns, countDirectRequests, getDefaultTaskStatus, getTaskDisplayStatus, toggleGeneralTask, calculateAllGeneralTasks } from "../src/app/lib/tasks/general-task-utils";
 import { difficultyTone, difficultyStyles, gateStyles } from "../src/app/lib/tasks/raid-display";
-import { normalizeRaidGroups, getSelectionLabel, getSelectedRaidGates } from "../src/app/lib/tasks/raid-gates";
+import { normalizeRaidGroups, getSelectionLabel, getSelectedRaidGates, meetsRaidEntryRequirements, raidEntryLabel } from "../src/app/lib/tasks/raid-gates";
 import { autoSelectGoldRaids, buildAutoSetupForRoster, computeRaidSummaryForRoster, migrateLegacyPrefs } from "../src/app/lib/tasks/raid-utils";
 import { getSelectedGoldRaids, resolveGoldDesignations } from "../src/app/lib/tasks/raid-reward-policy";
 import { marketRoute, unitPrice } from "../src/server/market-prices";
@@ -32,9 +32,28 @@ test("December 23 table has 17 modes with disjoint tradable and bound amounts", 
     assert.deepEqual(raidInformation.벨가르딘.difficulty.마스터!.gates.map(g => g.bonusCost), [7940,11900]);
 });
 
+test("2부 17개 난이도는 아이템 레벨과 무관하게 최소 전투력부터 입장할 수 있다", () => {
+    for (const option of getWeeklyGoldRaidOptions()) {
+        const power = option.entryCombatPower!;
+        assert.equal(raidEntryLabel(option), "전투력 " + power.toLocaleString("ko-KR"));
+        assert.ok(meetsRaidEntryRequirements(option, NaN, power));
+        assert.ok(meetsRaidEntryRequirements(option, option.level - 1, power.toLocaleString("ko-KR")));
+        assert.ok(!meetsRaidEntryRequirements(option, 1900, power - 0.01));
+        assert.ok(!meetsRaidEntryRequirements(option, 1900));
+    }
+    for (const sort of ["latest", "gold", "trade"] as const) {
+        const prev = { raids: {}, manualCombatPower: "8,800" };
+        const low = autoSelectGoldRaids(0, prev, sort);
+        assert.deepEqual(low, autoSelectGoldRaids(1900, prev, sort, "8800"));
+        assert.equal(low.raids["벨가르딘"].difficulty, "나메");
+    }
+});
+
 test("power thresholds, party tie-break and default gold order agree across both tools", () => {
     const cases: [number, string, string[], number, number][] = [
-        [1699, "9000", [], 0, 0],
+        [1699, "9000", ["벨가르딘__나메", "세르카__나메"], 123000, 16000],
+        [0, "6,900", ["세르카__나메", "벨가르딘__마스터"], 94500, 31500],
+        [1789, "8,799.99", ["세르카__나메", "벨가르딘__마스터"], 94500, 31500],
         [1700, "999", [], 0, 0],
         [1700, "1,000", ["지평의 성당__노말"], 0, 30000],
         [1700, "1250", ["지평의 성당__노말", "세르카__노말"], 0, 60000],
@@ -53,7 +72,7 @@ test("power thresholds, party tie-break and default gold order agree across both
     const latest = autoSelectGoldRaids(1790, undefined, "latest", "8800");
     assert.deepEqual(latest.order, ["벨가르딘", "지평의 성당"]);
     assert.deepEqual(autoSelectGoldRaids(1790, latest), latest);
-    assert.deepEqual(autoSelectGoldRaids(1699, latest, "gold", "9000"), latest);
+    assert.deepEqual(autoSelectGoldRaids(1699, latest, "gold", "9000").order, ["벨가르딘", "세르카"]);
 });
 
 test("Behemoth transfers only the second gate once, and archived rewards stay separate", () => {

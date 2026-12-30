@@ -9,7 +9,7 @@ import { useEffect, useMemo, useState } from "react";
 import { raidInformation, type DifficultyKey } from "@/server/data/raids";
 import type { RosterCharacter } from "../AddAccount";
 import { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs";
-import { getGateDifficulty, getRaidGateIndices, getSelectionLabel, getSelectionLevel, withGateDifficulty } from "@/app/lib/tasks/raid-gates";
+import { getGateDifficulty, getRaidGateIndices, getSelectionLabel, getSelectionEntryRequirements, raidEntryLabel, withGateDifficulty } from "@/app/lib/tasks/raid-gates";
 import {
     autoSelectGoldRaids,
     RAID_PRIORITY_SORT_OPTIONS,
@@ -124,8 +124,8 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
             return raidName.toLowerCase().includes(query) || info.kind.toLowerCase().includes(query);
         });
 
-        return sortRaidEntriesByPriority(entries, sortMode, ilvl);
-    }, [ilvl, raidSearch, sortMode]);
+        return sortRaidEntriesByPriority(entries, sortMode, ilvl, combatPower);
+    }, [ilvl, combatPower, raidSearch, sortMode]);
 
     const handleAutoSelect = (mode: "top" | "all" | "none") => {
         setState((s) => {
@@ -192,7 +192,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                         <div className="flex flex-col gap-2 rounded-xl border border-[var(--overlay-ink)]/10 bg-[var(--surface-16181d)] p-3 sm:flex-row sm:items-center sm:justify-between">
                             <div>
                                 <div className="text-xs font-bold text-gray-300">정렬 기준</div>
-                                <div className="text-[11px] text-gray-500">캐릭터 Lv. {ilvl.toLocaleString()} 기준</div>
+                                <div className="text-[11px] text-gray-500">캐릭터 전투력 {combatPower || "0"} 기준</div>
                             </div>
                             <div className="grid grid-cols-3 gap-1 rounded-lg bg-[var(--surface-0f1116)] p-1">
                                 {RAID_PRIORITY_SORT_OPTIONS.map((option) => (
@@ -256,7 +256,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                             keys: options.filter(key => !winter || isPartyDifficulty(raidName, key) === (group === "파티")),
                                         }));
                                         const curText = getSelectionLabel(raidName, pref) + (selectedData?.pending
-                                            ? "" : selectedData ? " · Lv." + getSelectionLevel(raidName, pref) : " · 변경 필요");
+                                            ? "" : selectedData ? " · " + raidEntryLabel(getSelectionEntryRequirements(raidName, pref)) : " · 변경 필요");
 
                                         return (
                                             <div
@@ -406,7 +406,7 @@ export default function EditTasksModal({ open, onClose, character, initial, onSa
                                                                     >
 
                                                                         <span className="flex items-center gap-1">{!ok && <Lock size={10} />}{shortLabel(key)}</span>
-                                                                        {!dInfo.pending && <span className={`opacity-80 text-[9px] sm:text-[10px]`}>{dInfo.level} {dInfo.entryCombatPower ? " · " + dInfo.entryCombatPower : ""}</span>}
+                                                                        {!dInfo.pending && <span className="whitespace-nowrap opacity-80 text-[9px] sm:text-[10px]">{raidEntryLabel(dInfo)}</span>}
                                                                     </button>
                                                                 );
                                                             })}

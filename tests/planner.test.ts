@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import type { Db } from "mongodb";
 import { canEnter, checkedTask, groupWarning, matchesTask, pendingTask, plannerRaidEntries, plannerStats, reassignSlots, validatePlanner, validPartySelection, type PlannerCharacter, type PlannerGroup } from "../src/app/lib/tasks/planner";
 import { buildParties, buildTaskBatches, buildTaskParties, compositionScore, fillGroup, isSupporter, TRACER_SYNERGY } from "../src/app/lib/tasks/planner-auto";
-import { getCommonGateDifficulty, getSelectionLabel } from "../src/app/lib/tasks/raid-gates";
+import { getCommonGateDifficulty, getSelectionLabel, getSelectionEntryRequirements, raidEntryLabel } from "../src/app/lib/tasks/raid-gates";
 import { sortRaidEntriesByPriority } from "../src/app/lib/tasks/raid-utils";
 import { raidInformation } from "../src/server/data/raids";
 import { checkPlannerSave } from "../src/server/planner-save";
@@ -27,11 +27,19 @@ test("roster power fallback and mixed gates use the strictest threshold", () => 
     assert.ok(!validPartySelection({ ...mixed, gateDifficulties: { 1: "동료 하드" } }));
 });
 
-test("group cards omit entry warnings while new assignments still require eligibility", () => {
-    const underLevel = { ...char("A"), itemLevelNum: 1700 };
-    const draft = { ...group, slots: [underLevel, null, null, null] };
+test("2부는 관문 중 가장 높은 전투력만 검사하고 1부는 레벨 조건을 유지한다", () => {
+    const mixed = { ...group, difficulty: "하드", gateDifficulties: { 2: "나메" as const } };
+    const lowLevel = { ...char("A"), itemLevelNum: 1700 };
+    assert.ok(canEnter(mixed, lowLevel));
+    assert.equal(validatePlanner([{ ...mixed, slots: [lowLevel, null, null, null] }]), "");
+    assert.equal(raidEntryLabel(getSelectionEntryRequirements("세르카", {difficulty: "하드", gateDifficulties: mixed.gateDifficulties})), "전투력 6,900");
+    const legacy = { raidName: "종막-카제로스", difficulty: "하드" };
+    assert.ok(!canEnter(legacy, lowLevel));
+    assert.ok(canEnter(legacy, { ...lowLevel, itemLevelNum: 1730, combatPower: undefined }));
+    const weak = { ...char("A"), itemLevelNum: 1810, combatPower: "6899.99" };
+    const draft = { ...group, slots: [weak, null, null, null] };
     assert.equal(groupWarning(draft), "");
-    assert.equal(canEnter(draft, underLevel), false);
+    assert.equal(canEnter(draft, weak), false);
     assert.match(validatePlanner([draft]), /입장 조건 미달/);
 });
 
@@ -163,10 +171,12 @@ test("planner highlights the overall difficulty only when every gate agrees", ()
 });
 
 test("planner ranks party entries only and keeps homework mode labels intact", () => {
-    const sorted = sortRaidEntriesByPriority(plannerRaidEntries, "recommended", 1715);
+    const sorted = sortRaidEntriesByPriority(plannerRaidEntries, "recommended", 1800, 2650);
     const names = sorted.map(([name]) => name);
     assert.ok(names.indexOf("세르카") < names.indexOf("벨가르딘"));
     assert.ok(names.indexOf("지평의 성당") < names.indexOf("벨가르딘"));
+    assert.equal(sortRaidEntriesByPriority(plannerRaidEntries, "recommended", 1700, "6,900")[0][0], "세르카");
+    assert.equal(sortRaidEntriesByPriority(plannerRaidEntries, "recommended", 1700, "8,800")[0][0], "벨가르딘");
     for (const [raidName, info] of sorted) {
         const keys = Object.keys(info.difficulty);
         assert.ok(keys.length > 0 && keys.length <= 3);
@@ -191,16 +201,17 @@ test("role and synergy lookup uses learned styles and fixed tracer crit damage",
 });
 
 test("both planner endpoints reject fabricated power and duplicate guest assignments", async () => {
-    const state = { summary:{roster:[{name:"A", itemLevelNum:1765, combatPower:"0"}]}, prefsByChar:{A:{manualCombatPower:"5000"}} };
+    const state = { summary:{roster:[{name:"A", itemLevelNum:1699, combatPower:"0"}]}, prefsByChar:{A:{manualCombatPower:"5000"}} };
     const rows: Record<string,unknown[]> = {
         party_members:[{user_id:"A"}], raid_task_state:[{user_id:"A", state_json:JSON.stringify(state)}],
-        characters:[{name:"G", data:{roster:[{name:"G",itemLevelNum:1765,combatPower:"6800"}]}}],
+        characters:[{name:"G", data:{roster:[{name:"G",itemLevelNum:1699,combatPower:"6800"}]}}],
     };
     const db = {collection:(name:string) => ({find:()=>({toArray:async()=>rows[name]}),findOne:async()=>({})})} as unknown as Db;
     for (const temporary of [true,false]) {
         assert.equal((await checkPlannerSave(db, 1, "A", [structuredClone(group)], temporary))?.status,400);
         const guest = {...char("G"),isGuest:true,ownerName:"G"};
         assert.equal((await checkPlannerSave(db,1,"A",[{...group,slots:[guest,null,null,null]}],temporary))?.status,400);
+        assert.equal(await checkPlannerSave(db,1,"A",[{...group,...hard,slots:[guest,null,null,null]}],temporary),null);
         assert.equal(await checkPlannerSave(db,1,"A",[{...structuredClone(group), ...hard}],temporary),null);
         assert.equal((await checkPlannerSave(db,1,"unknown",[],temporary))?.status,403);
     }

@@ -168,7 +168,7 @@ export default function WeeklyGoldCalculatorPage() {
                 server: character.server,
                 itemLevel: String(Number(character.itemLevelNum) || parseItemLevel(character.itemLevel ?? "")),
                 combatPower: character.combatPower,
-            })).filter(c => parseItemLevel(c.itemLevel) > 0);
+            }));
             const designated = resolveGoldDesignations(rows);
             const rosterCharacters = rows.map(c => recommend({
                 ...c, raidIds: [], earnsGold: designated.has(c.name),
@@ -237,7 +237,7 @@ export default function WeeklyGoldCalculatorPage() {
                             주간 레이드 수익 계산기
                         </h1>
                         <p className="max-w-3xl break-keep text-sm leading-relaxed text-gray-400">
-                            캐릭터별 아이템 레벨과 레이드 {raidRewardPolicy.maxGoldRaids}개를 기준으로 이번 주 거골, 귀속 골드,
+                            캐릭터별 전투력과 레이드 최대 {raidRewardPolicy.maxGoldRaids}개를 기준으로 이번 주 거골, 귀속 골드,
                             전체 레이드 수익을 간단하게 계산합니다.
                         </p>
                     </div>
@@ -331,7 +331,7 @@ export default function WeeklyGoldCalculatorPage() {
                         <HelpDisclosure title="사용법">
                             <ol className="space-y-2 break-keep text-[13px] leading-relaxed text-gray-400">
                                 <li>1. 캐릭터명으로 원정대를 불러옵니다.</li>
-                                <li>2. 장착 레벨과 전투력 기준으로 가능한 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.</li>
+                                <li>2. 전투력에 맞는 레이드를 최대 {raidRewardPolicy.maxGoldRaids}개까지 자동 추천합니다.</li>
                                 <li>3. 거골과 귀속 골드를 나누어 합산합니다.</li>
                                 <li>4. 6캐릭 제한을 켜면 서버별 상위 6명을 지정하고 이후 캐릭터는 귀속 골드만 계산합니다.</li>
                             </ol>
@@ -347,7 +347,7 @@ export default function WeeklyGoldCalculatorPage() {
                                         캐릭터명으로 원정대 불러오기
                                     </h2>
                                     <p className="mt-1 break-keep text-xs leading-relaxed text-gray-500">
-                                        검색한 캐릭터의 원정대 목록을 불러와 장착 레벨과 전투력 기준으로 레이드 {raidRewardPolicy.maxGoldRaids}개를 자동 추천합니다.
+                                        원정대를 불러와 캐릭터별 전투력에 맞는 레이드를 최대 {raidRewardPolicy.maxGoldRaids}개까지 자동 추천합니다.
                                     </p>
                                 </div>
                             </div>
@@ -427,7 +427,7 @@ export default function WeeklyGoldCalculatorPage() {
                             <div className="border-b border-[var(--overlay-ink)]/5 px-5 py-4">
                                 <h2 className="text-sm font-bold text-white sm:text-base">계산 결과 상세</h2>
                                 <p className="mt-1 text-xs text-gray-500 break-keep">
-                                    장착 레벨과 전투력 기준으로 자동 추천된 레이드 {raidRewardPolicy.maxGoldRaids}개를 캐릭터별로 보여줍니다.
+                                    전투력을 수정하면 해당 캐릭터의 추천 레이드와 예상 골드가 다시 계산됩니다.
                                 </p>
                             </div>
                             <div className="overflow-x-auto">
@@ -448,16 +448,14 @@ export default function WeeklyGoldCalculatorPage() {
                                                     <div className="font-bold text-white">{character.server && character.server + " · "}{character.name}</div>
                                                     <div className="mt-1 text-xs text-gray-500">
                                                         <div className="mb-1 flex justify-center gap-2">
-                                                {(["itemLevel", "combatPower"] as const).map(field => {
-                                                    const label = field === "itemLevel" ? "레벨" : "전투력";
-                                                    return <label key={field}>{label}
-                                                        <input aria-label={character.name + " " + label} inputMode="decimal"
-                                                            className="ml-1 w-16 rounded bg-[var(--surface-0f1014)] p-1 text-center text-gray-200"
-                                                            value={characters.find(c => c.id === character.id)?.[field] ?? ""}
-                                                            onChange={event => editRequirements(character.id, { [field]: event.target.value.replace(/[^0-9.]/g, "") })} />
-                                                    </label>;
-                                                })}
-                                            </div> {character.goldMode === "character-bound" ? "캐릭터 귀속" : character.earnsGold ? "골드 포함" : "골드 제외"}
+                                                            <label>전투력
+                                                                <input aria-label={character.name + " 전투력"} inputMode="decimal"
+                                                                    className="ml-1 w-20 rounded bg-[var(--surface-0f1014)] p-1 text-center text-gray-200"
+                                                                    value={characters.find(c => c.id === character.id)?.combatPower ?? ""}
+                                                                    onChange={event => editRequirements(character.id, { combatPower: event.target.value.replace(/[^0-9.]/g, "") })} />
+                                                            </label>
+                                                        </div>
+                                                        {character.goldMode === "character-bound" ? "캐릭터 귀속" : character.earnsGold ? "골드 포함" : "골드 제외"}
                                                     </div>
                                                 </td>
                                                 <td className="px-5 py-4 text-center">
@@ -488,7 +486,7 @@ export default function WeeklyGoldCalculatorPage() {
                                                                 </span>
                                                             ))
                                                         ) : (
-                                                            <span className="text-xs text-gray-500">입장 조건 확인</span>
+                                                            <span className="text-xs text-gray-500">입장 전투력 확인</span>
                                                         )}
                                                     </div>
                                                 </td>
