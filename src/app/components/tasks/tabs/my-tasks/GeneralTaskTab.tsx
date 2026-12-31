@@ -6,12 +6,15 @@ import { useState, useEffect, useCallback, useRef } from "react";
 import { useSession } from "next-auth/react";
 import { useMyTasksCtx } from "@/app/my-tasks/MyTasksContext";
 import { useGlobalWebSocket } from "@/app/components/WebSocketProvider";
-import { Check, RefreshCcw, Settings, X } from "lucide-react";
+import { Check, RefreshCcw, Settings, SlidersHorizontal, X } from "lucide-react";
 import GeneralTaskTable from "../../GeneralTaskTable";
+import { AccountTaskChecks, RequestDialog, TaskLayoutDialog } from "../../GeneralTaskOptions";
+import { REQUEST, requestRosterKeys, toggleRequests, updateRequests } from "@/app/lib/tasks/adventure-requests";
+import { getTaskGroups, readTaskLayout, reorderVisibleTasks, type GeneralTaskLayout } from "@/app/lib/tasks/general-task-layout";
 import {
     calculateAllGeneralTasks,
     clampRequestRest, toggleGeneralTask,
-    generalTaskPolicy,
+    initializeRequestRest,
     getDefaultTaskStatus,
     isRestGaugeTask,
 
@@ -20,6 +23,7 @@ import {
 } from "@/app/lib/tasks/general-task-utils";
 
 const LOCAL_STORAGE_KEY = "loa_general_tasks";
+const LOCAL_LAYOUT_KEY = "loa_general_task_layout";
 
 const REST_GAUGE_OPTIONS = Array.from({ length: 21 }, (_, i) => i / 2);
 
@@ -45,7 +49,7 @@ const normalizeLastUpdated = (value: unknown): number => {
 
 export default function GeneralTaskTab() {
     const {
-        visibleRoster, currentActiveAccount,
+        visibleRoster, currentActiveAccount, accounts,
         isDragEnabled,
         setRosterOrder,
         usingDemo,
@@ -57,7 +61,7 @@ export default function GeneralTaskTab() {
         setAutoSetupConfirmOpen,
         showAutoSetupSettings,
         setShowAutoSetupSettings,
-        raidSetup, gateAllClear,
+        raidSetup,
         effectiveHasRoster,
         setIsCharSettingOpen,
         effectivePrefsByChar,
@@ -66,21 +70,50 @@ export default function GeneralTaskTab() {
     } = useMyTasksCtx();
 
     const { data: session, status } = useSession();
-    const isAuthed = status === "authenticated";
+    const isAuthed = status === "authenticated" && !usingDemo;
+    const user = session?.user as { id?: string; userId?: string; email?: string } | undefined;
+    const userId = user?.id || user?.userId;
+    const storageOwner = isAuthed ? "user:" + (userId ?? user?.email) : "local";
 
     const { ws, sendMessage } = useGlobalWebSocket() || {};
 
-    const [taskColumns, setTaskColumns] = useState(() => [...generalTaskPolicy.columns]);
+    const [layout, setLayout] = useState(() => readTaskLayout());
+    const [editingLayout, setEditingLayout] = useState(false);
+    const [editingRequests, setEditingRequests] = useState<string | null>(null);
+    const shownAccounts = isAllView ? accounts : currentActiveAccount ? [currentActiveAccount] : [];
+    const requestKeys = requestRosterKeys(shownAccounts);
+    const [layoutError, setLayoutError] = useState(false);
+    const groups = getTaskGroups(layout);
+    const isVisible = (name: string) => !layout.hidden.includes(name);
+    const taskColumns = groups.캐릭터.filter(isVisible);
 
     const [tasksByChar, setTasksByChar] = useState<GeneralTasksData>({});
     const [loadError, setLoadError] = useState(false);
     const [saveError, setSaveError] = useState(false);
     const lastUpdate = useRef(Date.now());
     const queue = useRef(Promise.resolve());
-    const [isLoaded, setIsLoaded] = useState(false);
+    const [loadedOwner, setLoadedOwner] = useState<string | null>(null);
+    const isLoaded = loadedOwner === storageOwner;
 
     const [restGaugeEditor, setRestGaugeEditor] =
         useState<RestGaugeEditorTarget | null>(null);
+
+    const saveLayout = (value: GeneralTaskLayout) => {
+        setLayout(value);
+        setEditingLayout(false);
+        queue.current = queue.current.then(async () => {
+            if (isAuthed) {
+                const response = await fetch("/api/general-tasks", {
+                    method: "PATCH", headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify(value),
+                });
+                if (!response.ok) throw new Error("Layout save failed");
+            } else {
+                localStorage.setItem(LOCAL_LAYOUT_KEY, JSON.stringify(value));
+            }
+            setLayoutError(false);
+        }).catch(() => setLayoutError(true));
+    };
 
     const saveTasks = useCallback(
         async (newTasks: GeneralTasksData) => {
@@ -102,11 +135,7 @@ export default function GeneralTaskTab() {
                     if (!response.ok) throw new Error("Save failed");
                     setSaveError(false);
 
-                    if (session?.user && sendMessage) {
-                        const userId =
-                            (session.user as any).id ||
-                            (session.user as any).userId;
-
+                    if (userId && sendMessage) {
                         sendMessage({
                             type: "generalTaskUpdate",
                             userId,
@@ -124,15 +153,11 @@ export default function GeneralTaskTab() {
                 );
             }
         },
-        [isAuthed, session, sendMessage]
+        [isAuthed, userId, sendMessage]
     );
 
     useEffect(() => {
-        if (!ws || !isAuthed || !session?.user) return;
-
-        const myUserId =
-            (session.user as any).id ||
-            (session.user as any).userId;
+        if (!ws || !isAuthed || !userId) return;
 
         const handleMessage = (event: MessageEvent) => {
             try {
@@ -140,7 +165,7 @@ export default function GeneralTaskTab() {
 
                 if (
                     msg.type === "generalTaskUpdate" &&
-                    msg.userId === myUserId
+                    msg.userId === userId
                 ) {
                     lastUpdate.current = Date.now();
                     setTasksByChar(msg.tasksByChar);
@@ -155,14 +180,19 @@ export default function GeneralTaskTab() {
         return () => {
             ws.removeEventListener("message", handleMessage);
         };
-    }, [ws, isAuthed, session]);
+    }, [ws, isAuthed, userId]);
 
     useEffect(() => {
         if (status === "loading") return;
 
         let cancelled = false;
-        setIsLoaded(false);
+        setLoadedOwner(null);
         setLoadError(false);
+        setSaveError(false);
+        setRestGaugeEditor(null);
+        setLayoutError(false);
+        setEditingLayout(false);
+        setEditingRequests(null);
         const loadData = async () => {
             let raw;
             if (isAuthed) {
@@ -180,21 +210,37 @@ export default function GeneralTaskTab() {
                 tasks: raw.tasks,
             };
             const updated = calculateAllGeneralTasks(saved);
+            if (isAuthed) setLayout(readTaskLayout(raw.layout));
+            else {
+                try { setLayout(readTaskLayout(JSON.parse(localStorage.getItem(LOCAL_LAYOUT_KEY) ?? "null"))); }
+                catch { setLayout(readTaskLayout()); }
+            }
             lastUpdate.current = updated.lastUpdated;
             setTasksByChar(updated.tasks);
             if (!isAuthed && updated !== saved) localStorage.setItem(LOCAL_STORAGE_KEY, JSON.stringify(updated));
-            setIsLoaded(true);
+            setLoadedOwner(storageOwner);
         };
         loadData().catch(() => { if (!cancelled) setLoadError(true); });
         return () => { cancelled = true; };
-    }, [isAuthed, status, session?.user?.email]);
+    }, [isAuthed, status, storageOwner]);
+
+    useEffect(() => {
+        // Covers offline rosters and characters newly added while this tab stays mounted.
+        if (status === "loading" || !isLoaded || loadError || showInitialLoading || usingDemo) return;
+        const saved = calculateAllGeneralTasks({ lastUpdated: lastUpdate.current, tasks: tasksByChar });
+        const initialized = initializeRequestRest(saved, currentActiveAccount?.summary?.roster ?? []);
+        if (initialized !== saved) void saveTasks(initialized.tasks);
+    }, [status, isLoaded, loadError, showInitialLoading, usingDemo, currentActiveAccount, tasksByChar, saveTasks]);
 
     useEffect(() => {
         if (!isLoaded || loadError) return;
         const refresh = () => {
             const saved = { lastUpdated: lastUpdate.current, tasks: tasksByChar };
             const updated = calculateAllGeneralTasks(saved);
-            if (updated !== saved) void saveTasks(updated.tasks);
+            if (updated !== saved) {
+                setEditingRequests(null);
+                void saveTasks(updated.tasks);
+            }
         };
         const timer = window.setInterval(refresh, 30000);
         window.addEventListener("focus", refresh);
@@ -206,6 +252,10 @@ export default function GeneralTaskTab() {
 
     const handleToggleTask = (charName: string, taskName: string) => {
         const latest = calculateAllGeneralTasks({ lastUpdated: lastUpdate.current, tasks: tasksByChar }).tasks;
+        if (taskName === REQUEST) {
+            void saveTasks(toggleRequests(latest, charName, requestKeys.get(charName)));
+            return;
+        }
         const charTasks = latest[charName] ?? {};
         void saveTasks({
             ...latest,
@@ -258,15 +308,6 @@ export default function GeneralTaskTab() {
         setRestGaugeEditor(null);
     };
 
-    const accountKey = "@account:" + (currentActiveAccount?.id ?? "demo");
-    const members: {name: string; server: string}[] = currentActiveAccount?.summary?.roster ?? [];
-    const servers = [...new Set(members.map(c => c.server))];
-    const sharedTask = (key: string, name: string) => {
-        const done = !!tasksByChar[key]?.[name]?.completedRuns;
-        return <button key={name} type="button" aria-pressed={done}
-            className={`rounded-md border px-3 py-2 text-xs ${done ? "bg-indigo-600 border-indigo-400 text-white" : "border-gray-600 text-gray-300"}`}
-            onClick={() => handleToggleTask(key, name)}>{done ? "✓ " : ""}{name}</button>;
-    };
     const isDataLoading = status === "loading" || !isLoaded || showInitialLoading;
 
     if (loadError) return <p role="alert" className="p-4 text-amber-300">기존 기록을 불러오지 못해 저장을 중단했습니다. 새로고침 후 다시 시도하세요.</p>;
@@ -343,6 +384,11 @@ export default function GeneralTaskTab() {
                         </button>
                     )}
 
+                    <button type="button" title="숙제 표시 설정" aria-label="숙제 표시 설정"
+                        onClick={() => { setShowAutoSetupSettings(false); setEditingLayout(true); }}
+                        className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--overlay-ink)]/[.04] p-2 sm:px-3 text-sm font-medium hover:bg-[var(--overlay-ink)]/5">
+                        <SlidersHorizontal size={15}/><span className="hidden sm:inline">표시 설정</span>
+                    </button>
                     <div className="relative flex items-center">
                         <button
                             onClick={() => {
@@ -434,10 +480,25 @@ export default function GeneralTaskTab() {
             </div>
 
             {saveError && <button type="button" className="p-3 text-amber-300" onClick={() => saveTasks(tasksByChar)}>저장 실패 · 다시 저장</button>}
+            {layoutError && <button type="button" className="p-3 text-amber-300" onClick={() => saveLayout(layout)}>표시 설정 저장 실패 · 다시 저장</button>}
+            {editingLayout && <TaskLayoutDialog layout={layout} close={() => setEditingLayout(false)} apply={saveLayout}/>}
+            {editingRequests && <RequestDialog name={editingRequests} rosterKey={requestKeys.get(editingRequests)}
+                tasks={tasksByChar} close={() => setEditingRequests(null)}
+                apply={(bonuses, count) => {
+                    const saved = { lastUpdated: lastUpdate.current, tasks: tasksByChar };
+                    const latest = calculateAllGeneralTasks(saved);
+                    void saveTasks(updateRequests(latest.tasks, editingRequests, requestKeys.get(editingRequests),
+                        bonuses, latest === saved ? count : undefined));
+                    setEditingRequests(null);
+                }}/>}
             <GeneralTaskTable
                 roster={visibleRoster}
                 taskColumns={taskColumns}
+                accountChecks={<AccountTaskChecks accounts={shownAccounts} names={groups.계정.filter(isVisible)}
+                    tasks={tasksByChar} toggle={handleToggleTask}/>}
                 tasksByChar={tasksByChar}
+                requestKeys={requestKeys}
+                onEditRequests={setEditingRequests}
                 prefsByChar={effectivePrefsByChar}
                 onToggleTask={handleToggleTask}
                 onOpenMemo={(charName, currentMemo) =>
@@ -445,21 +506,10 @@ export default function GeneralTaskTab() {
                 }
                 onEdit={setEditingChar}
                 isDragEnabled={isDragEnabled}
-                onReorderTasks={(newOrder) => setTaskColumns(newOrder)}
+                onReorderTasks={(newOrder) => saveLayout(reorderVisibleTasks(layout, newOrder))}
                 onReorderRoster={(newOrder) => setRosterOrder?.(newOrder)}
                 onUpdateRestGauge={handleOpenRestGaugeEditor}
             />
-
-            {!isAllView && <details className="space-y-2 rounded-lg border border-[var(--overlay-ink)]/10 p-3 text-xs text-gray-400">
-                    <summary className="cursor-pointer font-medium text-gray-300">계정·원정대 공통 숙제</summary>
-                <div className="flex flex-wrap items-center gap-2"><strong>계정 공통</strong>
-                        {["월드 보스", "모험 섬"].map(name => sharedTask(accountKey, name))}
-                    </div>
-                    {servers.map(server => <div key={server} className="flex flex-wrap items-center gap-2">
-                        <strong>{server} 원정대</strong>
-                        {["아르케 추가", "동료 원정대 파견", "원정대 나침반"].map(name => sharedTask(accountKey + ":" + server, name))}
-                    </div>)}
-            </details>}
 
             {restGaugeEditor && (
                 <div

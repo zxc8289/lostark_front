@@ -1,7 +1,7 @@
 "use client";
 
 import { useMemo, useState, useEffect, useRef } from "react";
-import type { CSSProperties } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { RosterCharacter } from "../AddAccount";
 import {
     ChevronLeft,
@@ -29,14 +29,18 @@ import {
 } from "@dnd-kit/sortable";
 import { CSS } from "@dnd-kit/utilities";
 import CharacterInfoCell from "./CharacterInfoCell";
+import { REQUEST, requestProgress, type RequestProgress } from "@/app/lib/tasks/adventure-requests";
 // 🔥 유틸 함수 임포트
-import { getTaskDisplayStatus, type GeneralTaskStatus, type GeneralTasksData } from "@/app/lib/tasks/general-task-utils";
+import { getTaskDisplayStatus, isTaskAvailable, type GeneralTaskStatus, type GeneralTasksData } from "@/app/lib/tasks/general-task-utils";
 import type { CharacterTaskPrefs } from "@/app/lib/tasks/raid-prefs"; // 🔥 타입 추가
 
 type Props = {
     roster: RosterCharacter[];
     taskColumns: string[];
+    accountChecks: ReactNode;
     tasksByChar: GeneralTasksData;
+    requestKeys: Map<string, string>;
+    onEditRequests: (name: string) => void;
     prefsByChar: Record<string, CharacterTaskPrefs>;
     onToggleTask: (charName: string, taskName: string) => void;
     onOpenMemo: (charName: string, currentMemo: string) => void;
@@ -94,10 +98,11 @@ function getClientPoint(e: any): { x: number; y: number } | null {
 }
 
 function SortableCharacterRow({
-    char, tasks, prefs, visibleTaskColumns, maxVisible, onEdit, onToggleTask, isDragEnabled, onOpenMemo, onUpdateRestGauge // 🔥 게이지 수정 추가
+    char, tasks, prefs, visibleTaskColumns, requests, onEditRequests, onEdit, onToggleTask, isDragEnabled, onOpenMemo, onUpdateRestGauge
 }: {
     char: RosterCharacter; tasks: Record<string, GeneralTaskStatus> | undefined; prefs: CharacterTaskPrefs | undefined; visibleTaskColumns: string[];
-    maxVisible: number; onEdit: (character: RosterCharacter) => void; onToggleTask: Props["onToggleTask"];
+    requests: RequestProgress; onEditRequests: Props["onEditRequests"];
+    onEdit: (character: RosterCharacter) => void; onToggleTask: Props["onToggleTask"];
     isDragEnabled: boolean; onOpenMemo: Props["onOpenMemo"];
     onUpdateRestGauge?: Props["onUpdateRestGauge"];
 }) {
@@ -125,14 +130,15 @@ function SortableCharacterRow({
             </td>
 
             {visibleTaskColumns.map((taskName) => {
-                if (taskName === "황금 나침반" && (char.itemLevelNum || Number(char.itemLevel?.replace(/,/g, "")) || 0) < 1700) {
-                            return <td key={taskName} className={TASK_COL_CLASS} title="캐릭터 미션은 1700부터 시작합니다">–</td>;
-                        }
-                        if (taskName.startsWith("__empty_")) return <td key={taskName} className={TASK_COL_CLASS} />;
+                if (taskName.startsWith("__empty_")) return <td key={taskName} className={TASK_COL_CLASS} />;
+                if (!isTaskAvailable(taskName, char)) {
+                    return <td key={taskName} className={TASK_COL_CLASS} title="아이템 레벨 1700부터 이용 가능">–</td>;
+                }
 
                 const status = getTaskDisplayStatus(taskName, tasks?.[taskName]);
                 const hasRestGauge = status.hasRestGauge;
-                const isChecked = status.completedRuns > 0;
+                const isRequest = taskName === REQUEST;
+                const isChecked = isRequest ? requests.completed === requests.limit : status.completedRuns > 0;
 
                 return (
                     <td
@@ -141,11 +147,12 @@ function SortableCharacterRow({
                     >
                         <div className="relative w-full h-full">
                             {/* 체크박스: 셀의 가로/세로 정중앙 고정 */}
-                            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex flex-wrap items-center justify-center gap-1 sm:gap-1.5 w-full max-w-[100px] sm:max-w-[140px]">
+                            <div className="absolute left-1/2 top-1/2 -translate-x-1/2 -translate-y-1/2 flex items-center justify-center gap-1 sm:gap-1.5 w-max">
                                 <button
                                     type="button"
                                     aria-pressed={isChecked}
-                                    aria-label={char.name + " " + taskName}
+                                    aria-label={char.name + " " + taskName + (isRequest ? (isChecked ? " 전체 취소" : " 전체 완료") : "")}
+                                    title={isRequest ? (isChecked ? "전체 취소" : "전체 완료") : undefined}
                                     onClick={() => onToggleTask(char.name, taskName)}
                                     className={[
                                         "general-task-check w-6.5 h-6.5 sm:w-7 sm:h-7 rounded-full flex items-center justify-center text-[10px] sm:text-xs font-bold border transition-all duration-150 relative hover:scale-[1.1]",
@@ -170,6 +177,14 @@ function SortableCharacterRow({
                                         </svg>
                                     )}
                                 </button>
+                                {isRequest && (
+                                    <button type="button" title="의뢰 횟수 및 축복 설정"
+                                        aria-label={`${char.name} 의뢰 ${requests.completed}/${requests.limit}회 · 횟수 및 축복 설정`}
+                                        onClick={() => onEditRequests(char.name)}
+                                        className="inline-flex h-6 items-center gap-0.5 rounded-md bg-[var(--overlay-ink)]/5 px-1 text-[10px] font-semibold tabular-nums text-gray-300 hover:bg-[var(--overlay-ink)]/10 sm:text-[11px]">
+                                        {requests.completed}/{requests.limit}<ChevronDown size={11} className="text-gray-400"/>
+                                    </button>
+                                )}
                             </div>
 
                             {/* 게이지바: 체크박스 중앙 기준 아래 고정, 공간 차지 X */}
@@ -216,7 +231,7 @@ function SortableCharacterRow({
 }
 
 export default function GeneralTaskTable({
-    roster, taskColumns, tasksByChar, prefsByChar, onToggleTask, onOpenMemo, onEdit, isDragEnabled = false, rosterOrder, onReorderRoster, onReorderTasks, onUpdateRestGauge // 🔥 파라미터 추가
+    roster, taskColumns, accountChecks, tasksByChar, requestKeys, onEditRequests, prefsByChar, onToggleTask, onOpenMemo, onEdit, isDragEnabled = false, rosterOrder, onReorderRoster, onReorderTasks, onUpdateRestGauge
 }: Props) {
     const rootRef = useRef<HTMLDivElement | null>(null);
     const [maxVisible, setMaxVisible] = useState(DESKTOP_MAX_VISIBLE);
@@ -301,8 +316,8 @@ export default function GeneralTaskTable({
     }, [taskColumns, maxVisible]);
 
     useEffect(() => {
-        if (startIndex >= displayColumns.length) setStartIndex(0);
-    }, [displayColumns.length, startIndex]);
+        setStartIndex(0);
+    }, [taskColumns.length, maxVisible]);
 
     const visibleTaskColumns = useMemo(() => displayColumns.slice(startIndex, startIndex + maxVisible), [displayColumns, startIndex, maxVisible]);
     const canScrollLeft = startIndex > 0;
@@ -369,11 +384,11 @@ export default function GeneralTaskTable({
         }
     };
 
-    if (!orderedRoster.length) return null;
     const first = orderedRoster[0];
     const activeIsTask = !!activeId && !activeId.startsWith(CHAR_ID_PREFIX) && !activeId.startsWith("__empty_");
     const activeIsChar = !!activeId && activeId.startsWith(CHAR_ID_PREFIX);
     const activeChar = useMemo(() => activeId && activeId.startsWith(CHAR_ID_PREFIX) ? rosterByName.get(activeId.slice(CHAR_ID_PREFIX.length)) ?? null : null, [activeId, rosterByName]);
+    if (!orderedRoster.length) return null;
 
     return (
         <div ref={rootRef} className="bg-[var(--surface-16181d)] rounded-sm relative">
@@ -384,7 +399,7 @@ export default function GeneralTaskTable({
                 else { setDragKind("task"); const pt = getClientPoint((e as any).activatorEvent); if (pt) pointerRef.current = pt; }
             }} onDragEnd={handleDragEnd} onDragCancel={() => { setDragKind(null); setActiveId(null); }}>
 
-                <div className="flex items-center px-5 py-[17px]">
+                <div className="flex flex-wrap items-center gap-y-2.5 px-5 py-[17px]">
                     <div className="min-w-0 py-[2px]">
                         <div className="flex items-center gap-2">
                             <span className="block truncate max-w-[100px] sm:max-w-[300px] font-semibold text-sm sm:text-xl" title={first.name}>{first.name}</span>
@@ -394,11 +409,12 @@ export default function GeneralTaskTable({
                             </span>
                         </div>
                     </div>
-                    <div className="ml-auto flex items-center gap-3 sm:gap-4 text-[10px] sm:text-[11px] text-gray-400">
+                    {accountChecks}
+                    <div className="ml-auto flex items-center gap-3 sm:gap-4 text-[10px] sm:text-[11px] text-gray-400 empty:hidden">
                         {displayColumns.length > maxVisible && (
                             <div className="flex items-center gap-2 relative pl-3 sm:pl-4 before:content-[''] before:absolute before:left-0 before:top-1/2 before:-translate-y-1/2 before:w-[1px] before:h-5 sm:before:h-6 before:bg-[var(--overlay-ink)]/10">
                                 <span className="pr-1.5 font-medium tracking-wider tabular-nums">
-                                    <span className="text-gray-300">{startIndex + 1}</span> – <span className="text-gray-300">{Math.min(displayColumns.length, startIndex + maxVisible)}</span> / {displayColumns.length}
+                                    <span className="text-gray-300">{startIndex + 1}</span> – <span className="text-gray-300">{Math.min(taskColumns.length, startIndex + maxVisible)}</span> / {taskColumns.length}
                                 </span>
                                 <div className="flex items-center gap-1.5">
                                     <button disabled={!canScrollLeft} onClick={() => setStartIndex((v) => Math.max(0, v - maxVisible))} className="h-6 w-6 sm:h-8 sm:w-8 inline-flex items-center justify-center rounded-full border border-[var(--overlay-ink)]/15 bg-[var(--overlay-ink)]/5 text-gray-300/90 hover:bg-[var(--overlay-ink)]/10 hover:text-white hover:border-[var(--overlay-ink)]/30 disabled:opacity-30 disabled:pointer-events-none transition-all duration-200"><ChevronLeft className="w-3 h-3 sm:w-4 sm:h-4" strokeWidth={2.5} /></button>
@@ -432,7 +448,9 @@ export default function GeneralTaskTable({
                                             key={char.name} char={char}
                                             tasks={tasksByChar[char.name]}
                                             prefs={prefsByChar[char.name]}
-                                            visibleTaskColumns={visibleTaskColumns} maxVisible={maxVisible}
+                                            visibleTaskColumns={visibleTaskColumns}
+                                            requests={requestProgress(tasksByChar, char.name, requestKeys.get(char.name))}
+                                            onEditRequests={onEditRequests}
                                             onEdit={onEdit} onToggleTask={onToggleTask} isDragEnabled={isDragEnabled} onOpenMemo={onOpenMemo}
                                             onUpdateRestGauge={onUpdateRestGauge} // 🔥 함수 내려주기
                                         />

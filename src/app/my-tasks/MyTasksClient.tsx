@@ -957,7 +957,7 @@ export default function MyTasksClient({ forceDemo = false }: { forceDemo?: boole
     tableRoster, tablePrefsByChar, tableOrderForView, setMemoTarget, setTableOrder,
     handleTableToggleGate, setEditingChar, rosterOrder, isDragEnabled, setRosterOrder,
     visibleRoster, cardRosterOrder, buildTasksFor, effectivePrefsByChar,
-    handleSingleCharacterAllClear, setCharPrefs, setCardRosterOrder, currentActiveAccount,
+    handleSingleCharacterAllClear, setCharPrefs, setCardRosterOrder, currentActiveAccount, accounts,
     safeGoldDesignatedByChar, designationCounts, partyAssignments
   };
 

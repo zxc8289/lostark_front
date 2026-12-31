@@ -7,6 +7,8 @@ export type GeneralTaskStatus = {
     // 의뢰 취소 시 소모한 휴식과 직접 수행 횟수를 복원합니다.
     runs?: { used: number; dispatched: boolean; failed?: boolean }[];
     usedRestGauge?: number;
+    bonusEnabled?: boolean;
+    assignedTo?: string;
 };
 
 export type GeneralTasksData = Record<string, Record<string, GeneralTaskStatus>>;
@@ -33,32 +35,52 @@ const TASK_DEFINITIONS: Record<string, GeneralTaskDefinition> = {
     "모험가 의뢰": { period: "DAILY", maxRuns: 5, restGauge: true, singleCheck: true },
     "아제나 추가": { period: "DAILY", maxRuns: 1 },
     "아르케 추가": { period: "DAILY", maxRuns: 1 },
-    "동료 원정대 파견": { period: "DAILY", maxRuns: 1 },
     "모험 섬": { period: "DAILY", maxRuns: 1 },
     "월드 보스": { period: "WEEKLY", maxRuns: 1 },
     "가디언 프론티어": { period: "WEEKLY", maxRuns: 1 },
     "황금 나침반": { period: "WEEKLY", maxRuns: 1 },
-    "원정대 나침반": { period: "WEEKLY", maxRuns: 1 },
     "낙원 천상": { period: "WEEKLY", maxRuns: 5, singleCheck: true },
+    "낙원 증명": { period: "WEEKLY", maxRuns: 1 },
 };
 
 export function getGeneralTaskPolicy(winterEnabled: boolean) {
     return {
         columns: winterEnabled
-            ? ["모험가 의뢰", "가디언 프론티어", "낙원 천상", "황금 나침반", "아제나 추가"]
+            ? ["모험가 의뢰", "가디언 프론티어", "낙원 천상", "낙원 증명", "황금 나침반"]
             : ["혼돈의 균열", "가디언 토벌", "낙원의 문", "할의 모래시계"],
         archived: new Set(winterEnabled
-            ? ["낙원의 문", "에브니 큐브", "혼돈의 균열", "가디언 토벌", "할의 모래시계", "에포나 의뢰", "카오스 던전", "쿠르잔 전선", "카오스게이트"]
+            ? ["낙원의 문", "에브니 큐브", "혼돈의 균열", "가디언 토벌", "할의 모래시계", "에포나 의뢰", "카오스 던전", "쿠르잔 전선", "카오스게이트",
+                "토이피아", "페이토 눈꽃 축제", "알데바란 모험 상단", "원정대 나침반", "동료 원정대 파견"]
             : []),
     };
 }
 
 export const generalTaskPolicy = getGeneralTaskPolicy(true);
 
+type TaskCharacter = { name: string; itemLevelNum?: number; itemLevel?: string };
+
+export function isTaskAvailable(name: string, character: TaskCharacter) {
+    if (!["모험가 의뢰", "아제나 추가", "황금 나침반"].includes(name)) return true;
+    return (character.itemLevelNum || Number(String(character.itemLevel).replace(/,/g, ""))) >= 1700;
+}
+
+// Run after rollover so a newly tracked character never receives retroactive rest.
+export function initializeRequestRest(data: LocalGeneralStorage, roster: TaskCharacter[]) {
+    let tasks = data.tasks;
+    for (const character of roster) {
+        if (!character?.name || !isTaskAvailable("모험가 의뢰", character)) continue;
+        const existing = tasks[character.name];
+        if (existing?.["모험가 의뢰"]) continue;
+        if (tasks === data.tasks) tasks = { ...tasks };
+        tasks[character.name] = { ...existing, "모험가 의뢰": getDefaultTaskStatus("모험가 의뢰") };
+    }
+    return tasks === data.tasks ? data : { ...data, tasks };
+}
+
 export const clampRequestRest = (n: number) => Math.min(10, Math.max(0, Math.round(n * 2) / 2));
 
 // One check covers the whole task. Preserve the underlying run history for rest and undo.
-export function toggleGeneralTask(taskName: string, current = getDefaultTaskStatus(taskName)) {
+export function toggleGeneralTask(taskName: string, current = getDefaultTaskStatus(taskName)): GeneralTaskStatus {
     const maxRuns = TASK_DEFINITIONS[taskName]?.maxRuns ?? current.maxRuns;
     return changeTaskRuns(taskName, { ...current, maxRuns }, current.completedRuns > 0 ? 0 : maxRuns);
 }
