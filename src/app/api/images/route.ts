@@ -22,7 +22,7 @@ async function setProfile(id: string, key: string | null) {
 async function handle(req: Request) {
     try {
         const kind = req.headers.get("x-image-kind");
-        if ((kind !== "notice" && kind !== "support" && kind !== "profile") ||
+        if ((kind !== "notice" && kind !== "support" && kind !== "reply" && kind !== "profile") ||
             req.headers.get("sec-fetch-site") === "cross-site") throw new ImageError("잘못된 요청입니다.");
         const session = await getServerSession(authOptions);
         const id = session?.user?.id;

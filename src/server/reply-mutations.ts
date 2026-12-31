@@ -3,6 +3,8 @@ import { NextResponse } from "next/server";
 import { getDb } from "@/db/client";
 import { getReplyActor } from "@/server/reply-permissions";
 import { canManageReply } from "@/server/reply-authorization";
+import { saveReplyContent } from "./reply-content";
+import { deleteImages, ImageError, imageError } from "./image-store";
 
 type ReplyKind = "notice" | "support";
 type ReplyIds = { postId: string; replyId: string };
@@ -30,17 +32,21 @@ async function getReplyContext(req: Request, ids: ReplyIds, kind: ReplyKind) {
 export async function updateReply(req: Request, ids: ReplyIds, kind: ReplyKind) {
     const context = await getReplyContext(req, ids, kind);
     if (context.error) return context.error;
-    const { db, replies, filter } = context;
-    if (!db || !replies || !filter) throw new Error("Missing reply context");
+    const { db, replies, filter, reply } = context;
+    if (!db || !replies || !filter || !reply) throw new Error("Missing reply context");
 
     const body = await req.json().catch(() => null);
-    const content = typeof body?.content === "string" ? body.content.trim() : "";
-    if (!content || content.length > 5000) {
-        return NextResponse.json({ ok: false, error: "content must be 1-5000 characters" }, { status: 400 });
-    }
-
     const now = new Date();
-    await replies.updateOne(filter, { $set: { content, updatedAt: kind === "notice" ? now.toISOString() : now } });
+    try {
+        await saveReplyContent(body, reply.images ?? [], async data => {
+            const result = await replies.updateOne(
+                { ...filter, images: reply.images ?? null, isDeleted: { $ne: true } },
+                { $set: { ...data, updatedAt: kind === "notice" ? now.toISOString() : now } });
+            if (!result.matchedCount) throw new ImageError("댓글이 변경됐어요. 새로고침 후 다시 시도해주세요.", 409);
+        });
+    } catch (error) {
+        return imageError(error);
+    }
     if (kind === "support") {
         await db.collection("support_posts").updateOne({ _id: new ObjectId(ids.postId) }, { $set: { updatedAt: now } });
     }
@@ -55,10 +61,12 @@ export async function deleteReply(req: Request, ids: ReplyIds, kind: ReplyKind) 
 
     const childParentId = kind === "notice" ? ids.replyId : new ObjectId(ids.replyId);
     const hasChildren = await replies.findOne({ postId, parentId: childParentId }, { projection: { _id: 1 } });
-    if (hasChildren) {
-        await replies.updateOne(filter, {
+    const removed = hasChildren
+        ? await replies.findOneAndUpdate(filter, {
             $set: {
                 content: "",
+                images: [],
+                richContent: null,
                 author: "삭제된 댓글",
                 authorImage: null,
                 authorId: null,
@@ -67,10 +75,9 @@ export async function deleteReply(req: Request, ids: ReplyIds, kind: ReplyKind) 
                 isDeleted: true,
                 updatedAt: kind === "notice" ? new Date().toISOString() : new Date(),
             },
-        });
-    } else {
-        await replies.deleteOne(filter);
-    }
+        }, { returnDocument: "before" })
+        : await replies.findOneAndDelete(filter);
+    await deleteImages("reply", removed?.images ?? []);
 
     if (kind === "support") {
         const now = new Date();

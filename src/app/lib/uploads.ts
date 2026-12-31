@@ -1,6 +1,6 @@
 export const maxBytes = 5 * 1024 * 1024;
 export const imageTypes = ["image/jpeg", "image/png", "image/webp"];
-export const limits = { notice: 20, support: 5 };
+export const limits = { notice: 20, support: 5, reply: 5 };
 export type Board = keyof typeof limits;
 export type ImageKind = Board | "profile";
 

@@ -7,6 +7,8 @@ import { ObjectId } from "mongodb";
 import { getReplyActor } from "@/server/reply-permissions";
 import { createGuestReplyKey } from "@/server/reply-authorization";
 import { createAdminAlerts } from "@/server/admin-alerts";
+import { saveReplyContent } from "@/server/reply-content";
+import { imageError } from "@/server/image-store";
 
 export async function POST(
     req: Request,
@@ -15,7 +17,7 @@ export async function POST(
     const { id } = await params;
 
     const body = await req.json().catch(() => null);
-    if (!body?.content) {
+    if (!body) {
         return NextResponse.json({ ok: false, error: "content required" }, { status: 400 });
     }
 
@@ -24,10 +26,6 @@ export async function POST(
     }
 
     const postId = new ObjectId(id);
-    const content = String(body.content).trim().slice(0, 5000);
-    if (!content) {
-        return NextResponse.json({ ok: false, error: "empty content" }, { status: 400 });
-    }
 
     const actor = await getReplyActor();
     const isStaffUser = actor.isAdmin;
@@ -64,17 +62,24 @@ export async function POST(
     const guestReplyKey = !actor.userId && !isStaffUser ? createGuestReplyKey() : null;
     const now = new Date();
 
-    const result = await db.collection("support_replies").insertOne({
+    const newReply = {
         postId,
         parentId,
-        content,
+        isAnonymous: !isStaffUser && isAnonymous,
         author: finalAuthor,
         authorImage: finalImage, // 디스코드 프사 URL 저장
         authorId: actor.userId,
         editKeyHash: guestReplyKey?.hash || null,
         isStaff: isStaffUser,
         createdAt: now,
-    });
+    };
+    let result;
+    try {
+        result = await saveReplyContent(body, [], data =>
+            db.collection("support_replies").insertOne({ ...newReply, ...data }));
+    } catch (error) {
+        return imageError(error);
+    }
 
     // (기존 코드에서) 관리자가 답변을 달았을 때 상태 변경하는 부분에 `hasUnreadAdminReply: true`를 추가합니다!
     if (isStaffUser) {

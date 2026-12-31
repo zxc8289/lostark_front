@@ -31,6 +31,9 @@ type Post = {
 };
 
 type Reply = {
+    images?: string[];
+    richContent?: PostDocument | null;
+    isAnonymous?: boolean;
     id: string;
     postId: string; // 공지사항의 경우 noticeId 역할을 겸함
     content: string;
@@ -245,11 +248,12 @@ function SupportPageContent() {
     const [deleteSaving, setDeleteSaving] = useState(false);
     const [replyToDelete, setReplyToDelete] = useState<Reply | null>(null);
     const [messageModal, setMessageModal] = useState<{ title: string; description: string } | null>(null);
-    const [replyText, setReplyText] = useState("");
+    const [replyDraft, setReplyDraft] = useState<PostDraft>({ content: "", images: [] });
+    const [replyVersion, setReplyVersion] = useState(0);
     const [replyAnonymous, setReplyAnonymous] = useState(false);
     const [replyingTo, setReplyingTo] = useState<{ id: string; author: string } | null>(null);
     const [editingReplyId, setEditingReplyId] = useState<string | null>(null);
-    const [editReplyText, setEditReplyText] = useState("");
+    const [editReplyDraft, setEditReplyDraft] = useState<PostDraft>({ content: "", images: [] });
     const [replySaving, setReplySaving] = useState(false);
     const replySubmitInFlight = useRef(false);
 
@@ -341,6 +345,7 @@ function SupportPageContent() {
 
     // 상세 보기 오픈 로직 통합
     async function openDetail(id: string, type: TabType, scrollToTop = true) {
+        if (id !== openId || type !== openType) resetReplyEditors();
         if (scrollToTop) window.scrollTo({ top: 0, behavior: "smooth" });
         setOpenId(id);
         setEditMode(false);
@@ -376,10 +381,15 @@ function SupportPageContent() {
         finally { setOpenLoading(false); }
     }
 
+    function resetReplyEditors() {
+        setReplyDraft({ content: "", images: [] }); setReplyAnonymous(false); setReplyingTo(null);
+        setEditingReplyId(null); setEditReplyDraft({ content: "", images: [] });
+    }
+
     function closeDetail(updateUrl = true) {
         setOpenId(null); setOpenType(null); setOpenPost(null); setOpenNotice(null); setOpenReplies([]);
-        setReplyText(""); setEditMode(false); setEditDraft({ content: "", images: [] }); setReplyingTo(null);
-        setEditingReplyId(null); setEditReplyText("");
+        resetReplyEditors();
+        setEditMode(false); setEditDraft({ content: "", images: [] });
         if (updateUrl) router.replace("/support");
     }
 
@@ -428,7 +438,7 @@ function SupportPageContent() {
     }
 
     async function submitReply() {
-        if (!openId || !openType || !replyText.trim() || replySaving || replySubmitInFlight.current) return;
+        if (!openId || !openType || !hasReplyContent(replyDraft) || replySaving || replySubmitInFlight.current) return;
         replySubmitInFlight.current = true;
         setReplySaving(true);
 
@@ -441,7 +451,8 @@ function SupportPageContent() {
                 method: "POST",
                 headers: { "content-type": "application/json" },
                 body: JSON.stringify({
-                    content: replyText,
+                    ...replyDraft,
+                    images: await prepareImages("reply", replyDraft.images),
                     isAnonymous: replyAnonymous,
                     parentId: replyingTo?.id || null
                 }),
@@ -449,17 +460,23 @@ function SupportPageContent() {
             if (res.ok) {
                 const data = await res.json();
                 if (data.id && data.guestReplyKey) setReplyKey(data.id, data.guestReplyKey);
-                setReplyText(""); setReplyAnonymous(false); setReplyingTo(null);
+                setReplyDraft({ content: "", images: [] }); setReplyAnonymous(false); setReplyingTo(null);
+                setReplyVersion(v => v + 1);
 
                 await openDetail(openId, openType, false);
             } else {
-                showMessage("댓글 등록에 실패했습니다.", "등록 실패");
+                const data = await res.json().catch(() => null);
+                showMessage(data?.error || "댓글 등록에 실패했습니다.", "등록 실패");
             }
-        } catch { showMessage("댓글 등록에 실패했습니다.", "등록 실패"); }
+        } catch (e) { showMessage(e instanceof Error ? e.message : "댓글 등록에 실패했습니다.", "등록 실패"); }
         finally {
             replySubmitInFlight.current = false;
             setReplySaving(false);
         }
+    }
+
+    function hasReplyContent(draft: PostDraft) {
+        return !!draft.content.trim() || draft.images.length > 0;
     }
 
     function canManageReplyLocally(reply: Reply) {
@@ -473,22 +490,25 @@ function SupportPageContent() {
     }
 
     async function saveReplyEdit() {
-        if (!openId || !openType || !editingReplyId || !editReplyText.trim() || replySaving) return;
+        if (!openId || !openType || !editingReplyId || !hasReplyContent(editReplyDraft) || replySaving) return;
         setReplySaving(true);
         try {
             const key = getReplyKey(editingReplyId);
             const res = await fetch(replyUrl(editingReplyId), {
                 method: "PATCH",
                 headers: { "content-type": "application/json", ...(key ? { "x-reply-key": key } : {}) },
-                body: JSON.stringify({ content: editReplyText.trim() }),
+                body: JSON.stringify({ ...editReplyDraft, images: await prepareImages("reply", editReplyDraft.images) }),
             });
-            if (!res.ok) throw new Error("reply update failed");
+            if (!res.ok) {
+                const data = await res.json().catch(() => null);
+                throw new Error(res.status === 403 ? "댓글 수정 권한이 없습니다." : data?.error || "댓글 수정에 실패했습니다.");
+            }
             setEditingReplyId(null);
-            setEditReplyText("");
+            setEditReplyDraft({ content: "", images: [] });
             await openDetail(openId, openType, false);
             showMessage("댓글이 수정되었습니다.", "수정 완료");
-        } catch {
-            showMessage("댓글 수정 권한이 없거나 수정에 실패했습니다.", "수정 실패");
+        } catch (e) {
+            showMessage(e instanceof Error ? e.message : "댓글 수정에 실패했습니다.", "수정 실패");
         } finally {
             setReplySaving(false);
         }
@@ -505,7 +525,10 @@ function SupportPageContent() {
             });
             if (!res.ok) throw new Error("reply delete failed");
             removeReplyKey(reply.id);
-            if (editingReplyId === reply.id) setEditingReplyId(null);
+            if (editingReplyId === reply.id) {
+                setEditingReplyId(null);
+                setEditReplyDraft({ content: "", images: [] });
+            }
             if (replyingTo?.id === reply.id) setReplyingTo(null);
             setReplyToDelete(null);
             await openDetail(openId, openType, false);
@@ -521,7 +544,10 @@ function SupportPageContent() {
         if (!canManageReplyLocally(reply)) return null;
         return (
             <span className="inline-flex items-center gap-3 text-[11px]">
-                <button onClick={() => { setEditingReplyId(reply.id); setEditReplyText(reply.content); }} disabled={replySaving} className="text-gray-400 hover:text-white disabled:opacity-50">수정</button>
+                <button onClick={() => {
+                    setEditingReplyId(reply.id);
+                    setEditReplyDraft({ content: reply.content, images: reply.images ?? [], richContent: reply.richContent });
+                }} disabled={replySaving} className="text-gray-400 hover:text-white disabled:opacity-50">수정</button>
                 <button onClick={() => setReplyToDelete(reply)} disabled={replySaving} className="text-gray-400 hover:text-red-400 disabled:opacity-50">삭제</button>
             </span>
         );
@@ -529,14 +555,22 @@ function SupportPageContent() {
 
     function replyContent(reply: Reply, className: string) {
         if (editingReplyId !== reply.id) {
-            return <div className={className}>{reply.isDeleted ? "삭제된 댓글입니다." : reply.content}{reply.updatedAt && !reply.isDeleted && <span className="ml-2 text-[10px] text-gray-600">(수정됨)</span>}</div>;
+            if (reply.isDeleted) return <div className={className}>삭제된 댓글입니다.</div>;
+            const hidden = !!reply.isAnonymous && !canManageReplyLocally(reply) && !!reply.images?.length;
+            return <div className={className}>
+                <PostBody board="reply" id={reply.id} guestKey={getReplyKey(reply.id)} content={reply.content}
+                    richContent={reply.richContent} images={hidden ? [] : reply.images}/>
+                {hidden && <span className="text-xs text-gray-400">비공개 이미지</span>}
+                {reply.updatedAt && <span className="text-[10px] text-gray-500">(수정됨)</span>}
+            </div>;
         }
         return (
             <div className="space-y-2">
-                <textarea value={editReplyText} onChange={(e) => setEditReplyText(e.target.value)} maxLength={5000} className="w-full min-h-24 rounded-lg border border-[var(--overlay-ink)]/10 bg-[var(--surface-0e1015)] p-3 text-sm text-white focus:outline-none focus:border-[#5B69FF]" aria-label="댓글 수정 내용" />
+                <PostEditor key={reply.id} board="reply" title="" id={reply.id} guestKey={getReplyKey(reply.id)}
+                    draft={editReplyDraft} onChange={setEditReplyDraft} disabled={replySaving} anonymous={reply.isAnonymous}/>
                 <div className="flex justify-end gap-2 text-xs">
-                    <button onClick={() => setEditingReplyId(null)} disabled={replySaving} className="rounded px-3 py-1.5 text-gray-400 hover:text-white">취소</button>
-                    <button onClick={saveReplyEdit} disabled={replySaving || !editReplyText.trim()} className="rounded bg-blue-600 px-3 py-1.5 text-white disabled:opacity-50">저장</button>
+                    <button onClick={() => { setEditingReplyId(null); setEditReplyDraft({ content: "", images: [] }); }} disabled={replySaving} className="rounded px-3 py-1.5 text-gray-400 hover:text-white">취소</button>
+                    <button onClick={saveReplyEdit} disabled={replySaving || !hasReplyContent(editReplyDraft)} className="rounded bg-blue-600 px-3 py-1.5 text-white disabled:opacity-50">저장</button>
                 </div>
             </div>
         );
@@ -771,7 +805,7 @@ function SupportPageContent() {
                                                                 <div className="font-semibold text-gray-200 text-sm">{parent.author}</div>
                                                                 <div className="flex items-center gap-3 mt-0.5">
                                                                     <span className="text-xs text-gray-500">{fmtDate(parent.createdAt)}</span>
-                                                                    {!parent.isDeleted && <button onClick={() => { setReplyingTo({ id: parent.id, author: parent.author }); setTimeout(() => document.getElementById("reply-textarea")?.focus(), 50); }} className="text-[11px] font-medium text-gray-400 hover:text-white">답글달기</button>}
+                                                                    {!parent.isDeleted && <button onClick={() => { setReplyingTo({ id: parent.id, author: parent.author }); document.querySelector<HTMLElement>("#reply-editor .ProseMirror")?.focus(); }} className="text-[11px] font-medium text-gray-400 hover:text-white">답글달기</button>}
                                                                     {replyActions(parent)}
                                                                 </div>
                                                             </div>
@@ -784,7 +818,7 @@ function SupportPageContent() {
                                                             <div className="flex-shrink-0 mt-2 text-gray-600">
                                                                 <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2.5" strokeLinecap="round" strokeLinejoin="round" className="opacity-50"><path d="M5 2v10a2 2 0 002 2h10" /><path d="M14 11l3 3-3 3" /></svg>
                                                             </div>
-                                                            <div className={`flex-1 rounded-xl border p-4 transition-all ${child.isStaff ? "bg-[var(--surface-16181d)]/60 border-[#5B69FF]/30" : "bg-[var(--surface-0e1015)]/80 border-gray-800/80"}`}>
+                                                            <div className={`min-w-0 flex-1 rounded-xl border p-4 transition-all ${child.isStaff ? "bg-[var(--surface-16181d)]/60 border-[#5B69FF]/30" : "bg-[var(--surface-0e1015)]/80 border-gray-800/80"}`}>
                                                                 <div className="flex items-center gap-3 mb-2">
                                                                     {child.isStaff && !child.isDeleted ? <div className="w-8 h-8 rounded-full bg-blue-500/20 flex items-center justify-center text-blue-400"><Icons.Shield /></div> : <Avatar src={child.authorImage} alt={child.author} sizeClass="w-8 h-8" />}
                                                                     <div className="flex flex-col">
@@ -815,14 +849,17 @@ function SupportPageContent() {
                                                     </div>
                                                 )}
                                                 <div className="p-5 pt-4">
-                                                    <textarea id="reply-textarea" value={replyText} onChange={(e) => setReplyText(e.target.value)} maxLength={5000} className="w-full bg-transparent text-white focus:outline-none placeholder-gray-600 resize-none h-24 text-[15px]" placeholder={replyingTo ? "답글을 입력해주세요..." : "자유롭게 댓글을 남겨주세요."} spellCheck={false} />
+                                                    <div id="reply-editor">
+                                                        <PostEditor key={openId + "-" + replyVersion} board="reply" title="" draft={replyDraft}
+                                                            onChange={setReplyDraft} disabled={replySaving} anonymous={replyAnonymous}/>
+                                                    </div>
                                                     <div className="flex justify-between items-center mt-2 pt-4 border-t border-gray-800/50">
                                                         <div className="flex items-center gap-4">
                                                             <span className="text-xs text-gray-500">{isAdmin ? '관리자 권한으로 등록됩니다.' : '일반 사용자로 등록됩니다.'}</span>
                                                             {!isAdmin && (
                                                                 <label className="flex items-center gap-2 cursor-pointer select-none">
                                                                     <div className="relative">
-                                                                        <input type="checkbox" className="sr-only" checked={replyAnonymous} onChange={(e) => setReplyAnonymous(e.target.checked)} />
+                                                                        <input type="checkbox" disabled={replySaving} className="sr-only" checked={replyAnonymous} onChange={(e) => setReplyAnonymous(e.target.checked)} />
                                                                         <div className={`w-8 h-4 rounded-full transition-colors ${replyAnonymous ? "bg-blue-600" : "bg-gray-600"}`} />
                                                                         <div className={`absolute top-0.5 left-0.5 w-3 h-3 bg-white rounded-full transition-transform ${replyAnonymous ? "translate-x-4" : ""}`} />
                                                                     </div>
@@ -830,7 +867,7 @@ function SupportPageContent() {
                                                                 </label>
                                                             )}
                                                         </div>
-                                                        <button onClick={submitReply} disabled={replySaving || !replyText.trim()} className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all disabled:opacity-50 ${isAdmin ? 'bg-blue-600 text-white shadow-md shadow-blue-900/20' : 'bg-gray-700 text-gray-200'}`}>{replyingTo ? '답글 등록' : '댓글 등록'}</button>
+                                                        <button onClick={submitReply} disabled={replySaving || !hasReplyContent(replyDraft)} className={`px-6 py-2 rounded-lg text-sm font-semibold transition-all disabled:opacity-50 ${isAdmin ? 'bg-blue-600 text-white shadow-md shadow-blue-900/20' : 'bg-gray-700 text-gray-200'}`}>{replyingTo ? '답글 등록' : '댓글 등록'}</button>
                                                     </div>
                                                 </div>
                                             </div>

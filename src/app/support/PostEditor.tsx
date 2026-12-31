@@ -72,11 +72,12 @@ export default function PostEditor(props: Props) {
     const marks = state?.storedMarks ?? (selection && !selection.empty && selection.$from.nodeAfter?.isText
         ? selection.$from.nodeAfter.marks : selection?.$from.marks()) ?? [];
     const value = (name: string) => marks.find(m => m.type.name === name)?.attrs.value;
-    const align = image?.attrs.align ?? state?.selection.$from.parent.attrs.align;
+    const position = image ? image.attrs.offset ?? aligns.indexOf(image.attrs.align) * 50 : 0;
+    const align = image ? aligns[position / 50] : state?.selection.$from.parent.attrs.align;
     const count = draft.images.length;
     return <div className="space-y-2">
-        <div className="post-composer">
-            <fieldset disabled={disabled} className="post-tools" aria-label="본문 편집 도구">
+        <div className={board === "reply" ? "post-composer post-reply" : "post-composer"}>
+            <fieldset disabled={disabled} className="post-tools" aria-label={board === "reply" ? "댓글 편집 도구" : "본문 편집 도구"}>
                 {!preview && state && <>
                     <div className="post-controls">
                         <Tool name="실행 취소" disabled={!undoDepth(state)} click={() => run(undo)}><Undo2 size={15}/></Tool>
@@ -86,10 +87,18 @@ export default function PostEditor(props: Props) {
                         <Tool name="이미지 위로 이동" disabled={!state.selection.$from.nodeBefore} click={() => run(moveImage(-1))}><ArrowUp size={16}/></Tool>
                         <Tool name="이미지 아래로 이동" disabled={!state.selection.$to.nodeAfter} click={() => run(moveImage(1))}><ArrowDown size={16}/></Tool>
                         <Tool name="원본 크기" active={!image.attrs.width} click={() => run(imageAttrs({ width: 0 }))}>원본</Tool>
+                        <span>너비</span>
                         <input type="range" aria-label="이미지 너비" min="10" max="100" step="1"
                             className="w-24 accent-[#5B69FF]" value={image.attrs.width || 100}
                             onChange={e => run(imageAttrs({ width: Number(e.target.value) }), false)}/>
                         <span className="w-10 text-center tabular-nums">{image.attrs.width ? image.attrs.width + "%" : "자동"}</span>
+                        <label className="flex items-center gap-1 px-1" title="이미지 양옆에 여백이 있으면 좌우로 이동할 수 있어요.">
+                            위치
+                            <input type="range" aria-label="이미지 가로 위치" min="0" max="100" className="w-20 accent-[#5B69FF]"
+                                disabled={image.attrs.width === 100}
+                                value={position}
+                                onChange={e => run(imageAttrs({ offset: Number(e.target.value) }), false)}/>
+                        </label>
                         <Tool name="이미지 삭제" click={() => run(deleteSelection)}><Trash2 size={15} className="text-red-400"/></Tool>
                     </div> : <>
                         <div className="post-controls">
@@ -149,7 +158,7 @@ export default function PostEditor(props: Props) {
                 </div>
             </fieldset>
             <div ref={host} hidden={preview} className="post-input"
-                data-placeholder={board === "notice" ? "공지 내용을 입력해주세요..." : "문의 내용을 입력해주세요..."}/>
+                data-placeholder={board === "reply" ? "댓글을 입력해주세요..." : board === "notice" ? "공지 내용을 입력해주세요..." : "문의 내용을 입력해주세요..."}/>
             {preview && <div className="post-preview">
                 {title && <h2 className="text-2xl sm:text-4xl font-bold text-white pb-6 border-b border-[var(--overlay-ink)]/10 break-keep wrap-anywhere">{title}</h2>}
                 <PostBody {...draft} board={board} id={id} guestKey={guestKey}/>
@@ -157,8 +166,8 @@ export default function PostEditor(props: Props) {
         </div>
         {error && <p role="alert" className="text-xs text-red-400">{error}</p>}
         <div className="flex flex-wrap gap-x-3 gap-y-1 text-[11px] text-gray-400">
-            {board === "support" && count > 0 && <span>{anonymous ? "본문은 공개되며 사진은 작성자와 관리자만 볼 수 있어요." : "첨부 이미지가 공개돼요."}</span>}
-            <span className="ml-auto">이미지 장당 5MB · Ctrl+V{board === "support" && "　" + draft.content.length.toLocaleString() + " / 5,000"}</span>
+            {board !== "notice" && count > 0 && <span>{anonymous ? "글은 공개되며 사진은 작성자와 관리자만 볼 수 있어요." : "첨부 이미지가 공개돼요."}</span>}
+            <span className="ml-auto">이미지 장당 5MB · Ctrl+V{board !== "notice" && "　" + draft.content.length.toLocaleString() + " / 5,000"}</span>
         </div>
     </div>;
 }

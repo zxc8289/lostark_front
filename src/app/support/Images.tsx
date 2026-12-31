@@ -4,7 +4,7 @@ import { useEffect, useState, type ReactNode } from "react";
 import type { Node as DocNode } from "prosemirror-model";
 import { uploadImage } from "@/app/lib/upload-client";
 import { imageUrl, type Board } from "@/app/lib/uploads";
-import { colorStyle, fontStyle, readDocument, type PostDocument } from "@/app/lib/post-document";
+import { colorStyle, fontStyle, imagePlacement, readDocument, type PostDocument } from "@/app/lib/post-document";
 import "./post.css";
 
 export type Attachment = string | File;
@@ -32,7 +32,7 @@ export function loadPhoto(source: Source, image: Attachment, show: (url: string)
     else if (source.id) {
         const url = imageUrl(source.board, source.id, image);
         if (!source.guestKey) show(url);
-        else fetch(url, { headers: { "x-guest-key": source.guestKey }, signal: controller.signal, cache: "no-store" })
+        else fetch(url, { headers: { [source.board === "reply" ? "x-reply-key" : "x-guest-key"]: source.guestKey }, signal: controller.signal, cache: "no-store" })
             .then(res => { if (!res.ok) throw new Error(); return res.blob(); })
             .then(showBlob).catch(() => { if (!controller.signal.aborted) fail(); });
     }
@@ -55,7 +55,7 @@ function Photo({ source, image, node }: { source: Source; image: Attachment; nod
     }, [image, board, id, guestKey, direct]);
     if (failed) return <span className="text-xs text-gray-400">이미지 로드 실패</span>;
     if (!url) return null;
-    return <figure data-align={node.attrs.align} style={{ width: node.attrs.width ? node.attrs.width + "%" : "fit-content" }}>
+    return <figure data-align={node.attrs.align} style={imagePlacement(node.attrs)}>
         <a href={url} target="_blank" rel="noopener noreferrer" className="block cursor-zoom-in">
             {/* eslint-disable-next-line @next/next/no-img-element */}
             <img src={url} alt={"첨부 이미지 " + (node.attrs.index + 1)} loading="lazy" decoding="async" onError={() => setFailed(true)}/>
@@ -83,7 +83,7 @@ function renderText(node: DocNode, index: number) {
 
 export function PostBody({ content, images = [], richContent, ...source }: Source & Partial<PostDraft> & { content: string }) {
     const doc = readDocument(source.board, content, images.length, richContent);
-    return <div className="post-body text-gray-300 pt-8">
+    return <div className={source.board === "reply" ? "post-body reply-body" : "post-body text-gray-300 pt-8"}>
         {doc.content.content.map((block, i) => {
             if (block.type.name === "image") {
                 const image = images[block.attrs.index];

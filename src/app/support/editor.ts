@@ -6,7 +6,8 @@ import { keymap } from "prosemirror-keymap";
 import { Fragment, Slice, type Node as DocNode } from "prosemirror-model";
 import { EditorState, NodeSelection, Plugin, Selection, type Command } from "prosemirror-state";
 import { EditorView, type NodeView } from "prosemirror-view";
-import { postSchema as schema, clipboardText, exportDocument, pastedText, plainText, readDocument } from "@/app/lib/post-document";
+import { postSchema as schema, clipboardText, exportDocument, imagePlacement, pastedText, plainText, readDocument } from "@/app/lib/post-document";
+import { dropImage, horizontalOffset } from "./image-move";
 import { checkImage } from "@/app/lib/upload-client";
 import { limits } from "@/app/lib/uploads";
 import { loadPhoto, type Attachment, type PostDraft, type Source } from "./Images";
@@ -16,7 +17,7 @@ export function selectedImage(state: EditorState) {
     return selection instanceof NodeSelection && selection.node.type === schema.nodes.image ? selection.node : null;
 }
 
-export function imageAttrs(attrs: { width?: number; align?: string }): Command {
+export function imageAttrs(attrs: { width?: number; align?: string; offset?: number | null }): Command {
     return (state, dispatch) => {
         const node = selectedImage(state);
         if (!node) return false;
@@ -42,7 +43,7 @@ export function moveImage(direction: -1 | 1): Command {
 
 export function alignBlock(align: string): Command {
     return (state, dispatch) => {
-        if (selectedImage(state)) return imageAttrs({ align })(state, dispatch);
+        if (selectedImage(state)) return imageAttrs({ align, offset: null })(state, dispatch);
         const { from, to } = state.selection;
         const tr = state.tr;
         state.doc.nodesBetween(from, to, (node, pos) => {
@@ -81,7 +82,7 @@ function imageView(node: DocNode, source: Source, assets: Attachment[]): NodeVie
     figure.appendChild(img);
     function size(current: DocNode) {
         figure.dataset.align = current.attrs.align;
-        figure.style.width = current.attrs.width ? current.attrs.width + "%" : "fit-content";
+        Object.assign(figure.style, imagePlacement(current.attrs));
     }
     size(node);
     const destroy = loadPhoto(source, assets[node.attrs.index], url => { img.src = url; }, () => { img.alt = "이미지 로드 실패"; });
@@ -111,8 +112,8 @@ export function createPostEditor(host: HTMLElement, source: Source, initial: Pos
                 error("이미지는 최대 " + limit + "장까지 첨부할 수 있어요.");
                 return false;
             }
-            if (board === "support" && plainText(tr.doc).length > 5000) {
-                error("문의는 5,000자까지 작성할 수 있어요.");
+            if (board !== "notice" && plainText(tr.doc).length > 5000) {
+                error("5,000자까지 작성할 수 있어요.");
                 return false;
             }
             return true;
@@ -146,10 +147,11 @@ export function createPostEditor(host: HTMLElement, source: Source, initial: Pos
             },
         }), keymap(baseKeymap),
     ] });
+    let drag: { figure: HTMLElement; grabX: number } | undefined;
     const view: EditorView = new EditorView(host, {
         state,
         attributes: { class: "post-body text-gray-300", "role": "textbox", "aria-multiline": "true",
-            "aria-label": board === "notice" ? "공지 내용" : "문의 내용" },
+            "aria-label": board === "reply" ? "댓글 내용" : board === "notice" ? "공지 내용" : "문의 내용" },
         nodeViews: { image: node => imageView(node, source, assets) },
         dispatchTransaction(tr) {
             if (tr.docChanged && selectedImage(view.state) && !(tr.selection instanceof NodeSelection)) {
@@ -181,7 +183,34 @@ export function createPostEditor(host: HTMLElement, source: Source, initial: Pos
                 .setMeta("paste", true).setMeta("uiEvent", "paste"));
             return true;
         },
-        handleDrop: (_, event) => {
+        handleDOMEvents: {
+            dragstart(_, event) {
+                const figure = event.target instanceof Element ? event.target.closest("figure") : null;
+                drag = figure ? { figure, grabX: event.clientX - figure.getBoundingClientRect().left } : undefined;
+                return false; // Keep the browser drag preview and ProseMirror drop cursor.
+            },
+            dragend() { drag = undefined; return false; },
+        },
+        handleDrop: (view, event) => {
+            if (drag && view.dragging && drag.figure.parentElement === view.dom) {
+                const { figure, grabX } = drag;
+                drag = undefined;
+                const box = figure.getBoundingClientRect();
+                const root = view.dom.getBoundingClientRect();
+                const style = getComputedStyle(view.dom);
+                const padding = parseFloat(style.paddingLeft);
+                const space = view.dom.clientWidth - padding - parseFloat(style.paddingRight) - box.width;
+                const offset = horizontalOffset(event.clientX - root.left - padding - grabX, space);
+                const from = view.posAtDOM(view.dom, Array.prototype.indexOf.call(view.dom.childNodes, figure));
+                const target = event.clientY >= box.top && event.clientY <= box.bottom
+                    ? from : view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;
+                if (target !== undefined) {
+                    const tr = dropImage(view.state, from, target, offset);
+                    if (tr) view.dispatch(tr);
+                    view.focus();
+                }
+                return true;
+            }
             const files = event.dataTransfer?.files;
             if (!files?.length) return false;
             const pos = view.posAtCoords({ left: event.clientX, top: event.clientY })?.pos;

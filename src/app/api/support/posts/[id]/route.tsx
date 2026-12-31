@@ -8,6 +8,7 @@ import { getServerSession } from "next-auth";
 import { authOptions } from "@/app/api/auth/[...nextauth]/route";
 import { getReplyActor } from "@/server/reply-permissions";
 import { canManageReply } from "@/server/reply-authorization";
+import { deletePostReplies, replyFields } from "@/server/reply-content";
 import { ownsSupportPost } from "@/server/support-owner";
 import { authorImages } from "@/server/author-images";
 import { formattedPost } from "@/server/post-content";
@@ -85,6 +86,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
         postId: String(r.postId),
         parentId: r.parentId ? String(r.parentId) : null,
         content: r.content,
+        ...replyFields(r),
         author: r.author || "관리자",
         authorImage: avatar(r),
         isStaff: !!r.isStaff,
@@ -170,7 +172,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
 
     const deleted = await db.collection("support_posts").findOneAndDelete({ _id });
     if (deleted) await deleteImages("support", deleted.images ?? []);
-    await db.collection("support_replies").deleteMany({ postId: _id });
+    await deletePostReplies(db, _id);
 
     return NextResponse.json({ ok: true });
 }

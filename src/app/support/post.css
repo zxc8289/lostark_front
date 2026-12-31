@@ -41,7 +41,12 @@
     font-size: 12px;
     font-weight: 500;
 }
-.post-controls { border-right: 1px solid rgb(from var(--overlay-ink) r g b / 0.1); padding-right: 5px; }
+.post-controls {
+    flex-wrap: wrap;
+    min-width: 0;
+    border-right: 1px solid rgb(from var(--overlay-ink) r g b / 0.1);
+    padding-right: 5px;
+}
 .post-tool {
     height: 30px;
     min-width: 30px;
@@ -72,6 +77,7 @@
     box-shadow: 0 7px 20px #0003;
 }
 .post-body {
+    overflow-x: clip;
     font-size: 16px;
     line-height: 1.65;
     overflow-wrap: anywhere;
@@ -81,6 +87,7 @@
 .post-body p { margin: 0; min-height: 1.65em; }
 .post-body strong { font-weight: 700; }
 .post-body figure {
+    position: relative;
     display: block;
     max-width: 100%;
     margin: 12px 0;
@@ -110,3 +117,7 @@
 .post-input figure.ProseMirror-selectednode { outline: 2px solid #7884ff; outline-offset: 2px; }
 .post-input .ProseMirror-gapcursor::after { border-color: currentColor; }
 .post-preview { background: var(--background); border-radius: 0 0 10px 10px; }
+.post-reply .ProseMirror, .post-reply .post-preview { min-height: 96px; }
+.post-reply .post-tools { padding: 6px; gap: 4px; }
+.post-body.reply-body { font-size: inherit; }
+.post-reply .post-body { color: var(--color-gray-300); }

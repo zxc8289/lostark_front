@@ -4,6 +4,7 @@ import { ObjectId } from "mongodb";
 import { isSupportAdmin } from "@/server/support-admin";
 import { getReplyActor } from "@/server/reply-permissions";
 import { canManageReply } from "@/server/reply-authorization";
+import { deletePostReplies, replyFields } from "@/server/reply-content";
 import { deleteImages, ImageError, imageError, saveAttachments } from "@/server/image-store";
 import { authorImages } from "@/server/author-images";
 import { formattedPost } from "@/server/post-content";
@@ -33,6 +34,7 @@ export async function GET(req: Request, { params }: { params: Promise<{ id: stri
             id: r._id.toString(),
             postId: r.postId,
             content: r.content,
+            ...replyFields(r),
             parentId: r.parentId || null,
             author: r.author,
             authorImage: avatar(r),
@@ -117,6 +119,7 @@ export async function DELETE(req: Request, { params }: { params: Promise<{ id: s
             return NextResponse.json({ ok: false, error: "삭제할 공지사항이 없습니다." }, { status: 404 });
         }
 
+        await deletePostReplies(db, id);
         await deleteImages("notice", result.images ?? []);
         return NextResponse.json({ ok: true });
     } catch (error) {

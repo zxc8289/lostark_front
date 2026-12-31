@@ -9,6 +9,19 @@ import { authorImages } from "../src/server/author-images";
 import { deleteImages, encodeImage, ImageError, readImage, saveAttachments, storeUpload } from "../src/server/image-store";
 import { hashGuestKey, ownsSupportPost } from "../src/server/support-owner";
 import { maxBytes } from "../src/app/lib/uploads";
+import { replyFields, saveReplyContent } from "../src/server/reply-content";
+
+test("일반 댓글과 익명 댓글을 호환하고 잘못된 첨부 및 초과 분량을 거부한다", async () => {
+    const save = async (data: { content: string }) => data.content;
+    assert.equal(await saveReplyContent({ content: " 기존 댓글 " }, [], save), "기존 댓글");
+    assert.equal(replyFields({ author: "비공개 회원" }).isAnonymous, true);
+    assert.equal(replyFields({ author: "익명", isAnonymous: false }).isAnonymous, false);
+    await assert.rejects(saveReplyContent({ content: "" }, [], save), ImageError);
+    await assert.rejects(saveReplyContent({ content: "a".repeat(5001) }, [], save), ImageError);
+    await assert.rejects(saveReplyContent({ images: Array(6).fill({}) }, [], save), ImageError);
+    const richContent = { type: "doc", content: [{ type: "image", attrs: { index: 0 } }] };
+    await assert.rejects(saveReplyContent({ richContent }, [], save), ImageError);
+});
 
 const png = () => sharp({ create: { width: 2400, height: 1200, channels: 3, background: "#112233" } })
     .withMetadata().png().toBuffer();
@@ -62,6 +75,17 @@ test("임시 업로드는 한 번만 연결하며 수정 실패 시 기존 파�
             headers: { "content-length": String(input.length) } }), "support", "tester");
     }
     const token = await upload();
+    const replyUpload = await storeUpload(new Request("http://localhost", { method: "POST", body: new Uint8Array(input),
+        headers: { "content-length": String(input.length) } }), "reply", "tester");
+    const richContent = { type: "doc", content: [{ type: "image", attrs: { index: 0, offset: 26 } }] };
+    const reply = await saveReplyContent({ richContent, images: [{ upload: replyUpload }] }, [], async data => data);
+    assert.equal(reply.content, "이미지");
+    const key = reply.images[0];
+    assert.ok((await readImage("reply", key)).length);
+    await assert.rejects(saveReplyContent({ richContent, images: [{ key }] }, [], async data => data), ImageError);
+    await saveReplyContent({ richContent, images: [{ key }] }, reply.images, async data => data);
+    await saveReplyContent({ content: "사진 삭제", images: [] }, reply.images, async data => data);
+    await assert.rejects(readImage("reply", key), { code: "ENOENT" });
     const save = async (keys: string[]) => keys;
     await assert.rejects(saveAttachments("notice", [{ upload: token }], [], save), ImageError);
     const images = await saveAttachments("support", [{ upload: token }], [], save);

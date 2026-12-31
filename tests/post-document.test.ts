@@ -1,12 +1,52 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { EditorState, TextSelection } from "prosemirror-state";
-import { clipboardText, exportDocument, pastedText, plainText, postSchema, readDocument, validatePost } from "../src/app/lib/post-document";
+import { history, undo } from "prosemirror-history";
+import { dropImage, horizontalOffset } from "../src/app/support/image-move";
+import { clipboardText, exportDocument, imagePlacement, pastedText, plainText, postSchema, readDocument, validatePost } from "../src/app/lib/post-document";
 
 const image = (index: number, width = 0) => ({ type: "image", attrs: { index, width, align: "right" } });
 const text = (value: string, marks: object[] = []) => ({ type: "text", text: value, marks });
 const paragraph = (...content: object[]) => ({ type: "paragraph", attrs: { align: "center" }, content });
 const documentOf = (...content: object[]) => ({ type: "doc" as const, content });
+
+test("이미지 드래그는 잡은 지점과 남는 너비를 기준으로 위치를 저장하고 범위를 벗어나지 않는다", () => {
+    assert.equal(horizontalOffset(120, 400), 30);
+    assert.equal(horizontalOffset(-10, 400), 0);
+    assert.equal(horizontalOffset(405, 400), 100);
+    assert.equal(horizontalOffset(0, 0), null);
+    const doc = postSchema.nodeFromJSON(documentOf(image(0, 40), paragraph(text("내용"))));
+    const state = EditorState.create({ doc, plugins: [history()] });
+    const next = state.apply(dropImage(state, 0, 0, 37)!);
+    const draft = exportDocument(next.doc, ["photo"]);
+    for (const board of ["notice", "support", "reply"] as const) {
+        const saved = validatePost(board, draft.richContent, 1);
+        const reopened = readDocument(board, saved.content, 1, saved.richContent);
+        assert.ok(reopened.eq(next.doc));
+        const style = imagePlacement(reopened.firstChild!.attrs);
+        assert.equal(style.left, "37%");
+        assert.equal(style.transform, "translateX(-37%)");
+        assert.equal(style.width, "40%");
+    }
+    assert.ok(undo(next, tr => assert.ok(tr.doc.eq(doc))));
+    for (const offset of [-1, 101, 0.5, "50%", false]) {
+        const bad = { type: "image", attrs: { index: 0, offset } };
+        assert.throws(() => validatePost("reply", documentOf(bad), 1));
+    }
+});
+
+test("댓글 사진을 문장 중간과 다른 사진 위로 옮겨도 서식과 첨부 순서가 유지된다", () => {
+    const doc = postSchema.nodeFromJSON(documentOf(image(0), paragraph(text("가나다라", [{ type: "bold" }])), image(1)));
+    const state = EditorState.create({ doc });
+    const split = state.apply(dropImage(state, 0, 4, 67)!);
+    assert.equal(split.doc.toString(), 'doc(paragraph(bold("가나")), image, paragraph(bold("다라")), image)');
+    const last = split.doc.content.size - 1;
+    const next = split.apply(dropImage(split, last, 0, 15)!);
+    const draft = exportDocument(next.doc, ["first", "second"]);
+    assert.deepEqual(draft.images, ["second", "first"]);
+    assert.equal(validatePost("reply", draft.richContent, 2).content, "가나\n다라");
+    assert.equal(next.selection.from, 0);
+});
 
 test("문장 중간에 붙여넣은 연속 빈 줄은 저장과 재편집 후에도 유지된다", () => {
     for (const board of ["notice", "support"] as const) {

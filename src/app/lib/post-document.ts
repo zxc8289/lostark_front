@@ -13,6 +13,16 @@ export const palette = ["red", "orange", "gold", "green", "teal", "blue", "purpl
 export const colorStyle = (value: string) => palette.includes(value) ? "var(--post-" + value + ")" : value;
 export const fontStyle = (value: keyof typeof fonts) => fonts[value][1];
 
+// Offset is a percentage of the space left after the image, including at its natural width.
+export function imagePlacement({ width, offset }: DocNode["attrs"]) {
+    return {
+        width: width ? width + "%" : "fit-content",
+        marginInline: offset == null ? "" : "0",
+        left: offset == null ? "" : offset + "%",
+        transform: offset == null ? "" : "translateX(-" + offset + "%)",
+    };
+}
+
 function validate(test: (value: string | number) => boolean) {
     return (value: string | number) => { if (!test(value)) throw new Error("잘못된 서식입니다."); };
 }
@@ -40,6 +50,7 @@ export const postSchema = new Schema({
             group: "block", draggable: true, atom: true,
             attrs: {
                 index: { validate: validate(v => typeof v === "number" && Number.isSafeInteger(v) && v >= 0) },
+                offset: { default: null, validate: validate(v => v === null || (typeof v === "number" && Number.isInteger(v) && v >= 0 && v <= 100)) },
                 width: { default: 0, validate: validate(v => typeof v === "number" && Number.isInteger(v) && (v === 0 || (v >= 10 && v <= 100))) },
                 align,
             },
@@ -153,7 +164,7 @@ export function validatePost(board: Board, rich: unknown, imageCount: number) {
     });
     if (indices.size !== imageCount) throw new Error("첨부 이미지가 본문과 일치하지 않습니다.");
     const text = plainText(doc);
-    if (board === "support" && text.length > 5000) throw new Error("문의는 5,000자까지 작성할 수 있어요.");
+    if (board !== "notice" && text.length > 5000) throw new Error("5,000자까지 작성할 수 있어요.");
     if (!text.trim() && !count) throw new Error("내용을 입력해주세요.");
     return { richContent: doc.toJSON() as PostDocument, content: text.trim() || "이미지" };
 }
